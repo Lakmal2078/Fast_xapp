@@ -221,10 +221,18 @@ fun DepositScreen(
             modifier = modifier.fillMaxSize().background(DarkBackground).padding(20.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                paymentDetailsUnconfirmedMessage("en") + "\n" + paymentDetailsUnconfirmedMessage("si"),
-                color = StatusRed
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (!paymentConfig.serverConfirmed) {
+                    CircularProgressIndicator(color = NeonCyan, strokeWidth = 2.dp)
+                }
+                Text(
+                    text = paymentDetailsUnconfirmedMessage("en") + "\n" + paymentDetailsUnconfirmedMessage("si"),
+                    color = if (paymentConfig.serverConfirmed) StatusRed else TextSecondary
+                )
+            }
         }
         return
     }
@@ -413,7 +421,18 @@ fun DepositScreen(
                                 fontSize = 10.sp
                             )
                             val account = selectedAccount
-                            if (account == null || !paymentConfig.allowsPayment(account)) {
+                            if (account == null) {
+                                Text(
+                                    text = if (language == "si") {
+                                        "කරුණාකර ඉහත බැංකු හෝ iPay ගිණුමක් තෝරන්න."
+                                    } else {
+                                        "Select a bank or iPay account above."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = NeonPink,
+                                    fontSize = 12.sp
+                                )
+                            } else if (!paymentConfig.allowsPayment(account)) {
                                 Text(
                                     text = paymentDetailsUnconfirmedMessage("en") + "\n" +
                                         paymentDetailsUnconfirmedMessage("si"),

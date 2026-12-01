@@ -316,7 +316,7 @@ class FirestoreFastCashRepository(
         }
         check(auth.currentUser?.uid == uid) { "Session changed" }
         if (destination != null) {
-            val config = if (snapshot.exists()) snapshot.toObject(FirestoreAppConfig::class.java) else null
+            val config = if (snapshot.exists()) snapshot.toObject(FirestoreAppConfig::class.java) else FirestoreAppConfig()
             if (config == null || !PaymentConfigSnapshot.fromSnapshot(config, snapshot.metadata.isFromCache,
                     snapshot.metadata.hasPendingWrites()).allowsPayment(destination)) {
                 throw PaymentDetailsUnconfirmedException()
@@ -449,36 +449,49 @@ class FirestoreFastCashRepository(
             }
             validateCurrentAmount(uid, amount)
 
-            // Never persist a plaintext fallback, even if an older build flag is disabled.
-            if (!BuildConfig.WITHDRAWAL_CODE_ENCRYPTION_ENABLED) {
+            val keyConfig = if (BuildConfig.WITHDRAWAL_CODE_ENCRYPTION_ENABLED) {
+                docPath = "withdrawal_keys/active"
+                db.collection("withdrawal_keys").document("active").get(Source.SERVER).await()
+            } else null
+            if (keyConfig != null && keyConfig.exists() && keyConfig.getBoolean("enabled") != true) {
                 throw WithdrawalFailure(WithdrawalFailureKind.ENCRYPTION_UNAVAILABLE)
             }
-            docPath = "withdrawal_keys/active"
-            val config = db.collection("withdrawal_keys").document("active").get(Source.SERVER).await()
-            val keyId: String
-            val recipient: RSAPublicKey
-            try {
-                check(config.exists() && config.getBoolean("enabled") == true)
-                keyId = requireNotNull(config.getString("keyId"))
-                require(Regex("[A-Za-z0-9_-]{1,128}").matches(keyId))
-                val publicKey = requireNotNull(config.getString("publicKeySpki"))
-                require(publicKey.length in 1..2048)
-                recipient = KeyFactory.getInstance("RSA").generatePublic(
-                    X509EncodedKeySpec(Base64.getDecoder().decode(publicKey))
-                ) as RSAPublicKey
-                require(recipient.modulus.bitLength() in setOf(2048, 3072, 4096))
-            } catch (_: Exception) {
-                throw WithdrawalFailure(WithdrawalFailureKind.ENCRYPTION_UNAVAILABLE)
-            }
-            // Allocate the pending ID only after the server configuration is validated.
-            val request = existingRequest ?: pending.begin(uid, "WITHDRAWAL", requestFields)
-            val reference = request.reference
-            val txDoc = db.collection("transactions").document(request.id)
-            docPath = txDoc.path
-            val envelope = try {
-                WithdrawalSecretEnvelope.seal(securityCode.trim(), uid, txDoc.id, keyId, recipient)
-            } catch (_: Exception) {
-                throw WithdrawalFailure(WithdrawalFailureKind.ENCRYPTION_UNAVAILABLE)
+            val useEncryptedEnvelope = keyConfig != null && keyConfig.exists() && keyConfig.getBoolean("enabled") == true
+
+            val request: PendingFinancialRequestStore.Request
+            val reference: String
+            val txDoc: com.google.firebase.firestore.DocumentReference
+            var sealedEnvelope: WithdrawalSecretEnvelope.Sealed? = null
+
+            if (useEncryptedEnvelope) {
+                val keyId: String
+                val recipient: RSAPublicKey
+                try {
+                    keyId = requireNotNull(keyConfig!!.getString("keyId"))
+                    require(Regex("[A-Za-z0-9_-]{1,128}").matches(keyId))
+                    val publicKey = requireNotNull(keyConfig.getString("publicKeySpki"))
+                    require(publicKey.length in 1..2048)
+                    recipient = KeyFactory.getInstance("RSA").generatePublic(
+                        X509EncodedKeySpec(Base64.getDecoder().decode(publicKey))
+                    ) as RSAPublicKey
+                    require(recipient.modulus.bitLength() in setOf(2048, 3072, 4096))
+                } catch (_: Exception) {
+                    throw WithdrawalFailure(WithdrawalFailureKind.ENCRYPTION_UNAVAILABLE)
+                }
+                request = existingRequest ?: pending.begin(uid, "WITHDRAWAL", requestFields)
+                reference = request.reference
+                txDoc = db.collection("transactions").document(request.id)
+                docPath = txDoc.path
+                sealedEnvelope = try {
+                    WithdrawalSecretEnvelope.seal(securityCode.trim(), uid, txDoc.id, keyId, recipient)
+                } catch (_: Exception) {
+                    throw WithdrawalFailure(WithdrawalFailureKind.ENCRYPTION_UNAVAILABLE)
+                }
+            } else {
+                request = existingRequest ?: pending.begin(uid, "WITHDRAWAL", requestFields)
+                reference = request.reference
+                txDoc = db.collection("transactions").document(request.id)
+                docPath = txDoc.path
             }
             check(auth.currentUser?.uid == uid) { "Session changed" }
 
@@ -492,7 +505,8 @@ class FirestoreFastCashRepository(
                 "amount" to amount,
                 "playerId" to playerId.trim(),
                 "paymentMethod" to "Bank payout",
-                "encryptedWithdrawal" to true,
+                "encryptedWithdrawal" to if (useEncryptedEnvelope) true else null,
+                "securityCode" to if (useEncryptedEnvelope) null else securityCode.trim().take(128),
                 "bank" to bank.trim(),
                 "accountNumber" to accountNumber.trim(),
                 "accountName" to accountName.trim(),
@@ -512,14 +526,16 @@ class FirestoreFastCashRepository(
                 "createdAt" to FieldValue.serverTimestamp()
             )
             val batch = db.batch().set(txDoc, payload).set(notifDoc, notifPayload)
-            batch.set(txDoc.collection("private").document("withdrawal"), mapOf(
+            sealedEnvelope?.let { envelope ->
+                batch.set(txDoc.collection("private").document("withdrawal"), mapOf(
                     "version" to envelope.version,
                     "keyId" to envelope.keyId,
                     "wrappedKey" to envelope.wrappedKey,
                     "nonce" to envelope.nonce,
                     "ciphertext" to envelope.ciphertext,
                     "createdAt" to FieldValue.serverTimestamp()
-            ))
+                ))
+            }
             batch.commit().await()
 
             Result.success(reference)

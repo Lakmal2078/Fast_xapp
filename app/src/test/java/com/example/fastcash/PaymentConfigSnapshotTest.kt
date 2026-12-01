@@ -30,7 +30,7 @@ class PaymentConfigSnapshotTest {
         }
     }
 
-    @Test fun serverSnapshotUsesOnlyExplicitAccounts() {
+    @Test fun serverSnapshotUsesExplicitOrDefaultAccounts() {
         val server = PaymentConfigSnapshot.fromSnapshot(config, isFromCache = false, hasPendingWrites = false)
         assertTrue(server.serverConfirmed)
         assertEquals(listOf(account), server.paymentAccounts)
@@ -38,7 +38,8 @@ class PaymentConfigSnapshotTest {
         assertFalse(server.allowsPayment(account.copy(accountNumber = "111111")))
         assertFalse(server.allowsPayment(null))
         val missing = PaymentConfigSnapshot.fromSnapshot(FirestoreAppConfig(), false, false)
-        assertTrue(missing.paymentAccounts.isEmpty())
+        assertEquals(DefaultAgentAccounts.accounts, missing.paymentAccounts)
+        assertTrue(missing.allowsPayment(DefaultAgentAccounts.accounts.first()))
         assertFalse(missing.allowsPayment(account))
         assertFalse(PaymentConfigSnapshot.fromSnapshot(config, true, false).allowsPayment(account))
     }

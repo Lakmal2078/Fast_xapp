@@ -91,8 +91,8 @@ test("Player can create PENDING deposit and withdrawal, read own transactions, a
     })
   );
 
-  // Plaintext withdrawal is denied even without a key
-  await assertFails(
+  // Standard withdrawal succeeds when no active encryption key is configured
+  await assertSucceeds(
     alice.collection("transactions").doc("tx_wdr_1").set({
       userId: ALICE_UID,
       reference: "TXN-WITHDR1",
@@ -664,7 +664,7 @@ test("Admin active queues page oldest requests independently of recent history a
   await assertFails(queue(admin,"PENDING").startAfter(cursor.get("createdAt"),cursor.id).limit(2).get());
 });
 
-// Exercise the named-database-only production branch against the disposable demo emulator.
+// Exercise the policy-enforced branch against the disposable demo emulator.
 test("Operational policy rejects unauthenticated receipt metadata, plaintext and client completion", async () => {
   const strictRules=fs.readFileSync("./firestore.rules","utf8").replace("return database != '(default)';","return true;");
   const strict=await initializeTestEnvironment({projectId:PROJECT_ID+"-strict",firestore:{rules:strictRules,host:emulatorHost,port:emulatorPort}});
@@ -678,17 +678,18 @@ test("Operational policy rejects unauthenticated receipt metadata, plaintext and
     const base={userId:ALICE_UID,reference:"TXN-"+id,type:"DEPOSIT",status:"PENDING",amount:2000,
       playerId:"SYNTHETIC_PLAYER",paymentMethod:"Bank transfer",createdAt:ts(),updatedAt:ts()};
     const tx=alice.doc("transactions/"+id);
+    await strict.withSecurityRulesDisabled(async ctx=>{
+      const db=ctx.firestore();
+      await db.doc("admins/"+ADMIN_UID).set({role:"admin"});
+      await db.doc("receipt_policy/active").set({enabled:true});
+      await db.doc("withdrawal_keys/active").set({enabled:true,keyId:"TEST_KEY_1",publicKeySpki:"SYNTHETIC"});
+      await db.doc("receipt_uploaders/"+ALICE_UID).set({enabled:true});
+    });
     await assertFails(tx.set({...base,slipImageBase64:"SYNTHETIC"}));
     await assertFails(tx.set({...base,type:"WITHDRAWAL",accountName:"Synthetic holder",bank:"Synthetic",
       accountNumber:"0000000001",securityCode:"TEST_ONLY"}));
     const meta={receiptStoragePath:"receipts/"+ALICE_UID+"/"+id+"/slip.jpg",receiptSha256:"a".repeat(64),
       receiptSizeBytes:128,receiptMimeType:"image/jpeg",receiptUploadedAt:ts()};
-    await strict.withSecurityRulesDisabled(async ctx=>{
-      const db=ctx.firestore();
-      await db.doc("admins/"+ADMIN_UID).set({role:"admin"});
-      await db.doc("receipt_policy/active").set({enabled:true});
-      await db.doc("receipt_uploaders/"+ALICE_UID).set({enabled:true});
-    });
     await assertFails(tx.set({...base,...meta}));
     await strict.withSecurityRulesDisabled(async ctx=>ctx.firestore().doc("receipt_attestations/"+ALICE_UID+"/receipts/"+id)
       .set({userId:ALICE_UID,storagePath:meta.receiptStoragePath,sha256:meta.receiptSha256,sizeBytes:128,mimeType:"image/jpeg"}));

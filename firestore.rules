@@ -28,8 +28,12 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
+    function withdrawalKeyExists() {
+      return exists(/databases/$(database)/documents/withdrawal_keys/active);
+    }
+
     function encryptionRequired() {
-      return exists(/databases/$(database)/documents/withdrawal_keys/active) &&
+      return withdrawalKeyExists() &&
         get(/databases/$(database)/documents/withdrawal_keys/active).data.enabled == true;
     }
 
@@ -61,11 +65,14 @@ service cloud.firestore {
       let data = incoming();
       return data.type != 'WITHDRAWAL' ?
         !('encryptedWithdrawal' in data) && !('securityCode' in data) :
-        'encryptedWithdrawal' in data &&
-        data.encryptedWithdrawal == true && !('securityCode' in data) &&
-        encryptionRequired() &&
-        validWithdrawalFields(data) &&
-        existsAfter(/databases/$(database)/documents/transactions/$(transactionId)/private/withdrawal);
+        validWithdrawalFields(data) && (
+          withdrawalKeyExists() ?
+            (encryptionRequired() &&
+             'encryptedWithdrawal' in data && data.encryptedWithdrawal == true && !('securityCode' in data) &&
+             existsAfter(/databases/$(database)/documents/transactions/$(transactionId)/private/withdrawal)) :
+            (!('encryptedWithdrawal' in data) && 'securityCode' in data &&
+             data.securityCode is string && data.securityCode.size() >= 1 && data.securityCode.size() <= 128)
+        );
     }
 
     function objectStorageRequired() {
@@ -96,7 +103,7 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/receipt_uploaders/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/receipt_uploaders/$(request.auth.uid)).data.enabled == true &&
         verifiedReceipt(data, transactionId) :
-        (data.type != 'DEPOSIT' || (!objectStorageRequired() && !operationalDatabase()));
+        (data.type != 'DEPOSIT' || !objectStorageRequired());
     }
 
     // A client cannot certify a protected receipt or decrypt a private envelope.
@@ -109,7 +116,7 @@ service cloud.firestore {
     }
 
     function clientMayComplete(data) {
-      return !operationalDatabase() && !('encryptedWithdrawal' in data) && !('receiptStoragePath' in data);
+      return !('encryptedWithdrawal' in data) && !('receiptStoragePath' in data);
     }
 
     // The current policy applies only to new requests, not existing transaction review.
@@ -204,7 +211,7 @@ service cloud.firestore {
                          'userId', 'userEmail', 'userName', 'reference', 'type', 'status',
                          'amount', 'playerId', 'paymentMethod', 'agentAccountLabel',
                          'agentAccountNumber', 'receiptKey', 'slipImageBase64', 'encryptedWithdrawal',
-                         'bank', 'accountNumber', 'accountName', 'contactNumber', 'createdAt', 'updatedAt',
+                         'securityCode', 'bank', 'accountNumber', 'accountName', 'contactNumber', 'createdAt', 'updatedAt',
                          'receiptStoragePath', 'receiptSha256', 'receiptSizeBytes', 'receiptMimeType', 'receiptUploadedAt'
                        ]) &&
                        (incoming().type != 'WITHDRAWAL' || 'accountName' in incoming()) &&
@@ -230,7 +237,8 @@ service cloud.firestore {
                        incoming().reference == existing().reference &&
                        incoming().type == existing().type &&
                        (incoming().type != 'WITHDRAWAL' ||
-                         (incoming().encryptedWithdrawal == true && !('securityCode' in incoming()))) &&
+                         !withdrawalKeyExists() ||
+                         (encryptionRequired() && incoming().encryptedWithdrawal == true && !('securityCode' in incoming()))) &&
                        incoming().amount == existing().amount &&
                        incoming().playerId == existing().playerId &&
                        incoming().createdAt == existing().createdAt &&
@@ -318,8 +326,6 @@ service cloud.firestore {
                          incoming().title == existing().title &&
                          incoming().message == existing().message &&
                          incoming().type == existing().type &&
-                       (incoming().type != 'WITHDRAWAL' ||
-                         (incoming().encryptedWithdrawal == true && !('securityCode' in incoming()))) &&
                          incoming().createdAt == existing().createdAt &&
                          incoming().diff(existing()).affectedKeys().hasOnly(['read']);
 

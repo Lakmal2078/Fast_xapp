@@ -13,7 +13,7 @@ data class PaymentConfigSnapshot(
     val serverConfirmed: Boolean = false
 ) {
     val paymentAccounts: List<AgentDestinationAccount>
-        get() = if (serverConfirmed) config.agentAccounts else emptyList()
+        get() = if (serverConfirmed) config.effectiveAgentAccounts() else emptyList()
 
     fun allowsPayment(account: AgentDestinationAccount?): Boolean =
         account != null && account in paymentAccounts

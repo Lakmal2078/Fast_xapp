@@ -415,6 +415,15 @@ class FastCashViewModel(
                 adminAgentAccounts.value = effective
             }
         }
+        viewModelScope.launch {
+            paymentConfig.collect { snap ->
+                val accounts = snap.paymentAccounts
+                if (accounts.isNotEmpty() && (selectedAgentAccount.value == null || selectedAgentAccount.value !in accounts)) {
+                    selectedAgentAccount.value = accounts.first()
+                    depositPaymentMethod.value = accounts.first().method
+                }
+            }
+        }
     }
 
     fun setLanguage(lang: String) {
