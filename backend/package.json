@@ -1,0 +1,25 @@
+{
+  "name": "fastcash-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "node -e \"console.error('Choose deploy:staging or deploy:production'); process.exit(1)\"",
+    "deploy:staging": "wrangler deploy --env staging",
+    "deploy:staging-receipts": "wrangler deploy --config wrangler.staging-receipts.toml",
+    "deploy:production": "wrangler deploy --env production",
+    "typecheck": "tsc --noEmit --target es2022 --module esnext --moduleResolution bundler --lib es2022 --types @cloudflare/workers-types --skipLibCheck src/index.ts src/private-receipts.ts src/transactions.ts src/provisioning.ts src/withdrawal-decryption.ts src/receipt-quota.ts src/protected-key-adapter.ts src/settlement-review.ts src/atomic-review-policy.ts src/receipt-retention-policy.ts src/atomic-review-adapter.ts src/staging-receipt-worker.ts src/staging-receipt-services.ts src/staging-google-identity.ts src/staging-tester-revocation.ts src/firestore-revocation-adapter.ts src/gcp-kms-adapter.ts src/withdrawal-migration.ts src/d1-settlement-adapter.ts src/r2-retention-runner.ts src/monitoring.ts src/settlement-outbox.ts src/distributed-rate-limiter.ts src/firebase-id-token.ts src/withdrawal-review-service.ts src/withdrawal-retention.ts src/receipt-preparation.ts src/settlement-evidence-source.ts src/operational-recovery.ts src/operational-alerts.ts",
+    "test": "npm run test:local",
+    "test:local": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "hono": "4.13.23"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261129.1",
+    "esbuild": "0.28.2",
+    "typescript": "^5.7.2",
+    "wrangler": "^4.169.1"
+  }
+}

@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Fast Cash — LIVE STAGING AUTH ONLY</string>
+    <string name="heading">LIVE STAGING — AUTH ONLY</string>
+    <string name="warning">Approved dedicated test Google accounts only. No payments, transactions, receipts or external sharing.</string>
+    <string name="blocked">Blocked: staging signing identity or configuration does not match.</string>
+    <string name="ready">Ready for staging Google sign-in.</string>
+    <string name="sign_in">Sign in with Google</string>
+    <string name="sign_out">Sign out</string>
+    <string name="signed_in">Staging Google sign-in succeeded. No database or payment access.</string>
+    <string name="signed_out">Signed out of staging.</string>
+    <string name="failed">Staging authentication failed or was cancelled.</string>
+    <string name="working">Authenticating…</string>
+</resources>

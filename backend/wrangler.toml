@@ -1,0 +1,47 @@
+name = "fastcash-backend"
+main = "src/index.ts"
+compatibility_date = "2024-12-01"
+
+account_id = "5e881675f6e48904761848cfbf3b44b8"
+
+[ai]
+binding = "AI"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "31da2b8837344af192a6a1e2c345baa6"
+
+[env.production]
+name = "fastcash-backend"
+workers_dev = true
+
+[env.production.ai]
+binding = "AI"
+
+[[env.production.kv_namespaces]]
+binding = "KV"
+id = "31da2b8837344af192a6a1e2c345baa6"
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "fastcash-android-production"
+database_id = "c8a024b2-c861-4f81-84e6-e102ae2b6ef1"
+
+[[env.production.r2_buckets]]
+binding = "RECEIPTS"
+bucket_name = "fastcash-production-receipts"
+
+[env.production.vars]
+FIREBASE_PROJECT_ID = "gen-lang-client-0872609348"
+FIRESTORE_DATABASE_ID = "ai-studio-android-fastapp-8ef252b6-cbc4-4431-87dc-fa814754e28a"
+
+[env.staging]
+name = "fastcash-android-staging"
+# Task 8: no public workers.dev or preview URLs for the staging Worker.
+workers_dev = false
+preview_urls = false
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "fastcash-android-staging"
+database_id = "ff4fa113-2239-4da4-9c58-036543edebc6"

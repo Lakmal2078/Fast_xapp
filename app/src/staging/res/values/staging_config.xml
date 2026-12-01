@@ -1,0 +1,4 @@
+<resources>
+    <string name="staging_app_name" translatable="false">Fast Cash — SYNTHETIC STAGING</string>
+    <string name="firestore_database_id" translatable="false">demo-fastcash-staging-db</string>
+</resources>

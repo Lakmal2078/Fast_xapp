@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "000000000003",
+    "project_id": "demo-fastcash-staging-tx",
+    "storage_bucket": "demo-fastcash-staging-tx.invalid"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:000000000003:android:0000000000000001",
+        "android_client_info": {
+          "package_name": "com.aistudio.fastcash.lkapp.staging.tx"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "000000000003-synthetic.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "SYNTHETIC_BUILD_ONLY_NOT_A_CREDENTIAL"
+        }
+      ]
+    }
+  ],
+  "configuration_version": "1"
+}

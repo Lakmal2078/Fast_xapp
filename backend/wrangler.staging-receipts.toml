@@ -1,0 +1,26 @@
+name = "fastcash-android-staging-receipts"
+main = "src/staging-receipt-worker.ts"
+compatibility_date = "2024-12-01"
+account_id = "5e881675f6e48904761848cfbf3b44b8"
+
+# Restrict public workers.dev and preview URLs; require explicit approved ingress.
+workers_dev = false
+preview_urls = false
+
+[vars]
+FIREBASE_PROJECT_ID = "prime-rainfall-481300-s8"
+FIRESTORE_DATABASE_ID = "(default)"
+RECEIPTS_ENABLED = "false"
+PROVISIONING_ENABLED = "false"
+# Explicit default-deny. The Worker serves nothing unless this equals
+# "approved-restricted-ingress"; enabling ingress is a reviewed change to this line only.
+STAGING_RECEIPT_ACCESS = "disabled"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "fastcash-android-staging"
+database_id = "ff4fa113-2239-4da4-9c58-036543edebc6"
+
+[[r2_buckets]]
+binding = "RECEIPTS"
+bucket_name = "fastcash-staging-receipts"

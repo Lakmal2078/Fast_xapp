@@ -1,0 +1,12 @@
+{
+  "name": "fastcash-firestore-rules-tests",
+  "private": true,
+  "scripts": {
+    "test:rules": "firebase emulators:exec --config firebase.emulator.json --only firestore --project demo-fastcash-audit 'GCP_PROJECT=demo-fastcash-audit node --test firestore.test.js'"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
+    "firebase": "13.4.0",
+    "firebase-tools": "15.37.0"
+  }
+}

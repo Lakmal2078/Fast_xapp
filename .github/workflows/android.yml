@@ -1,0 +1,51 @@
+name: Android CI
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+
+    - name: Set up JDK 21
+      uses: actions/setup-java@v4
+      with:
+        java-version: '21'
+        distribution: 'temurin'
+
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v4
+
+    - name: Grant execute permission for gradlew
+      run: chmod +x gradlew
+
+    - name: Generate synthetic Firebase build-only configuration
+      run: |
+        python3 scripts/write-ci-firebase-config.py --output app/google-services.json
+        python3 scripts/write-ci-firebase-config.py --staging --output app/src/staging/google-services.json
+
+    - name: Build and Test with Gradle
+      run: ./gradlew -PfastcashBackendUrl=https://synthetic.invalid/ assembleDebug testDebugUnitTest lintDebug :app:processStagingGoogleServices :app:processStagingMainManifest :app:generateStagingBuildConfig --stacktrace
+
+    - name: Verify generated staging isolation
+      run: python3 scripts/check-generated-staging.py
+
+    - name: Upload APK Artifact
+      uses: actions/upload-artifact@v4
+      if: success()
+      with:
+        name: synthetic-ci-debug-do-not-install
+        path: app/build/outputs/apk/debug/app-debug.apk
+        retention-days: 3

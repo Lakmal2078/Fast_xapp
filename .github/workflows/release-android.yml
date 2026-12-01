@@ -1,0 +1,63 @@
+name: Android release build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android build tools
+        run: sdkmanager "build-tools;35.0.0"
+      - name: Prepare, build and verify signed release
+        shell: bash
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          EXPECTED_FIREBASE_PROJECT: ${{ vars.FASTCASH_RELEASE_FIREBASE_PROJECT_ID }}
+          FASTCASH_RELEASE_RECEIPT_URL: ${{ vars.FASTCASH_RELEASE_RECEIPT_URL }}
+          EXPECTED_CERT_SHA256: ${{ vars.FASTCASH_RELEASE_CERT_SHA256 }}
+          FASTCASH_KEYSTORE_BASE64: ${{ secrets.FASTCASH_KEYSTORE_BASE64 }}
+          FASTCASH_KEYSTORE_PASSWORD: ${{ secrets.FASTCASH_KEYSTORE_PASSWORD }}
+          FASTCASH_KEY_ALIAS: ${{ secrets.FASTCASH_KEY_ALIAS }}
+          FASTCASH_KEY_PASSWORD: ${{ secrets.FASTCASH_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for name in GOOGLE_SERVICES_JSON FASTCASH_KEYSTORE_BASE64 FASTCASH_KEYSTORE_PASSWORD FASTCASH_KEY_ALIAS FASTCASH_KEY_PASSWORD EXPECTED_FIREBASE_PROJECT EXPECTED_CERT_SHA256 FASTCASH_RELEASE_RECEIPT_URL; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Required release input missing: $name"
+              exit 1
+            fi
+          done
+          export FASTCASH_KEYSTORE_PATH="$(mktemp "$RUNNER_TEMP/fastcash-signing.XXXXXX")"
+          trap 'rm -f "$FASTCASH_KEYSTORE_PATH" app/google-services.json' EXIT
+          printf '%s' "$FASTCASH_KEYSTORE_BASE64" | base64 --decode > "$FASTCASH_KEYSTORE_PATH"
+          printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          unset FASTCASH_KEYSTORE_BASE64 GOOGLE_SERVICES_JSON
+          python3 scripts/check-release-inputs.py --google-services app/google-services.json
+          ./gradlew --no-daemon bundleRelease assembleRelease -PfastcashProductionReceiptUrl="$FASTCASH_RELEASE_RECEIPT_URL"
+          LC_ALL=C jarsigner -verify app/build/outputs/bundle/release/app-release.aab > "$RUNNER_TEMP/fastcash-aab-verify.txt"
+          grep -Fx "jar verified." "$RUNNER_TEMP/fastcash-aab-verify.txt"
+          if grep -Ei 'unsigned entries|jar is unsigned|treated as unsigned' "$RUNNER_TEMP/fastcash-aab-verify.txt"; then exit 1; fi
+          LC_ALL=C "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk > "$RUNNER_TEMP/fastcash-apk-certs.txt"
+          LC_ALL=C keytool -printcert -jarfile app/build/outputs/bundle/release/app-release.aab > "$RUNNER_TEMP/fastcash-aab-certs.txt"
+          python3 scripts/check-release-inputs.py --apk-certs "$RUNNER_TEMP/fastcash-apk-certs.txt" --aab-certs "$RUNNER_TEMP/fastcash-aab-certs.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-android-release
+          path: |
+            app/build/outputs/bundle/release/app-release.aab
+            app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 7

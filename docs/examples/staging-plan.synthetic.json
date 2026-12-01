@@ -1,0 +1,17 @@
+{
+  "androidPackage": "com.aistudio.fastcash.lkapp.staging",
+  "staging": {
+    "workerName": "synthetic-staging",
+    "workerOrigin": "https://stage.example.invalid/",
+    "projectId": "demo-fastcash-staging",
+    "databaseId": "demo-fastcash-staging-db",
+    "d1Id": "00000000-0000-0000-0000-000000000001"
+  },
+  "production": {
+    "workerName": "synthetic-production",
+    "workerOrigin": "https://prod.example.invalid/",
+    "projectId": "demo-fastcash-production-placeholder",
+    "databaseId": "demo-fastcash-production-db",
+    "d1Id": "00000000-0000-0000-0000-000000000002"
+  }
+}

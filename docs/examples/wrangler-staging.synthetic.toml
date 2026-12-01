@@ -1,0 +1,36 @@
+# OFFLINE VALIDATION EXAMPLE ONLY. Not a deployable Worker configuration.
+# Fake IDs, nonexistent entry point, no account ID. Do not deploy.
+name = "synthetic-example"
+main = "DO-NOT-DEPLOY.invalid"
+compatibility_date = "2024-12-01"
+workers_dev = false
+
+[env.staging]
+name = "synthetic-staging"
+workers_dev = false
+
+[env.staging.vars]
+FIREBASE_PROJECT_ID = "demo-fastcash-staging"
+FIRESTORE_DATABASE_ID = "demo-fastcash-staging-db"
+RECEIPTS_ENABLED = "false"
+PROVISIONING_ENABLED = "false"
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_id = "00000000-0000-0000-0000-000000000001"
+database_name = "synthetic-staging"
+
+[env.production]
+name = "synthetic-production"
+workers_dev = false
+
+[env.production.vars]
+FIREBASE_PROJECT_ID = "demo-fastcash-production-placeholder"
+FIRESTORE_DATABASE_ID = "demo-fastcash-production-db"
+RECEIPTS_ENABLED = "false"
+PROVISIONING_ENABLED = "false"
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_id = "00000000-0000-0000-0000-000000000002"
+database_name = "synthetic-production"

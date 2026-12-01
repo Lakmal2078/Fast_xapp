@@ -1,0 +1,82 @@
+package com.example.fastcash.data.repository
+
+import android.content.Context
+import com.example.fastcash.data.security.WithdrawalFailure
+import com.example.fastcash.data.security.WithdrawalFailureKind
+import com.google.firebase.FirebaseApp
+import org.json.JSONArray
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import java.security.KeyStore
+import javax.crypto.KeyGenerator
+import javax.crypto.Mac
+import javax.crypto.SecretKey
+import java.util.UUID
+
+/** Persists only the operation ID and a form digest, never a withdrawal security code. */
+internal class PendingFinancialRequestStore(context: Context, databaseId: String) {
+    private val prefs = context.getSharedPreferences("pending_financial_requests_v1", Context.MODE_PRIVATE)
+    private val scope = FirebaseApp.getInstance().options.projectId + ":" + databaseId
+
+    data class Request(val id: String) {
+        val reference: String get() = "TXN-" + id.uppercase()
+    }
+
+    private fun key(uid: String, type: String) = "$scope:$uid:$type"
+
+    private fun fingerprint(fields: List<Any?>): String {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val alias = "fastcash_pending_request_hmac_v1"
+        val secret = (keyStore.getKey(alias, null) as? SecretKey) ?: run {
+            check(prefs.all.isEmpty()) { "Pending request authentication key unavailable" }
+            KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, "AndroidKeyStore").apply {
+                init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
+                    .setDigests(KeyProperties.DIGEST_SHA256).build())
+            }.generateKey()
+        }
+        val bytes = JSONArray(fields).toString().toByteArray(Charsets.UTF_8)
+        return try {
+            Mac.getInstance("HmacSHA256").apply { init(secret) }.doFinal(bytes)
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        } finally { bytes.fill(0) }
+    }
+
+    fun existing(uid: String, type: String, fields: List<Any?>): Request? = synchronized(lock) {
+        val stored = prefs.getString(key(uid, type), null) ?: return@synchronized null
+        val parts = stored.split(':', limit = 2)
+        if (parts.size != 2 || parts[1] != fingerprint(fields)) {
+            if (type == "WITHDRAWAL") throw WithdrawalFailure(WithdrawalFailureKind.PENDING_REQUEST)
+            error("Previous request unresolved; retry the original details or contact support.")
+        }
+        Request(UUID.fromString(parts[0]).toString().uppercase())
+    }
+
+    fun begin(uid: String, type: String, fields: List<Any?>): Request = synchronized(lock) {
+        val key = key(uid, type)
+        val fingerprint = fingerprint(fields)
+        val existing = prefs.getString(key, null)
+        if (existing != null) {
+            val parts = existing.split(':', limit = 2)
+            if (parts.size != 2 || parts[1] != fingerprint) {
+                if (type == "WITHDRAWAL") throw WithdrawalFailure(WithdrawalFailureKind.PENDING_REQUEST)
+                error("Previous request unresolved; retry the original details or contact support.")
+            }
+            return@synchronized Request(UUID.fromString(parts[0]).toString().uppercase())
+        }
+        val request = Request(UUID.randomUUID().toString().uppercase())
+        check(prefs.edit().putString(key, request.id + ":" + fingerprint).commit()) {
+            "Could not persist request identity"
+        }
+        request
+    }
+
+    fun acknowledge(uid: String, type: String, reference: String) = synchronized(lock) {
+        val key = key(uid, type)
+        val value = prefs.getString(key, null) ?: return@synchronized
+        if (Request(value.substringBefore(':')).reference == reference) {
+            check(prefs.edit().remove(key).commit()) { "Could not acknowledge request" }
+        }
+    }
+
+    private companion object { val lock = Any() }
+}

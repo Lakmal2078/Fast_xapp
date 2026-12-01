@@ -1,0 +1,19 @@
+{
+  "project_info": {
+    "project_number": "REPLACE_WITH_PROJECT_NUMBER",
+    "project_id": "REPLACE_WITH_PROJECT_ID",
+    "storage_bucket": "REPLACE_WITH_STORAGE_BUCKET"
+  },
+  "client": [{
+    "client_info": {
+      "mobilesdk_app_id": "REPLACE_WITH_ANDROID_APP_ID",
+      "android_client_info": {
+        "package_name": "REPLACE_WITH_APPLICATION_ID"
+      }
+    },
+    "oauth_client": [],
+    "api_key": [{"current_key": "REPLACE_WITH_RESTRICTED_API_KEY"}],
+    "services": {"appinvite_service": {"other_platform_oauth_client": []}}
+  }],
+  "configuration_version": "1"
+}

@@ -1,0 +1,25 @@
+name: Android staging compile check (no live journey)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Generate synthetic Firebase build-only configuration
+        run: python3 scripts/write-ci-firebase-config.py --staging --output app/src/staging/google-services.json
+      - name: Compile only; never install or execute against a live service
+        run: ./gradlew assembleStaging testStagingUnitTest lintStaging
+      - name: Verify generated staging isolation
+        run: python3 scripts/check-generated-staging.py

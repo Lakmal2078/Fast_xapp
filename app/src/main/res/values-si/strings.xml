@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Fast Cash Sri Lanka</string>
+    <string name="tagline">ශ්‍රී ලංකාවේ නියෝජිත සේවා</string>
+    <string name="hero_title">ඔබේ මුදල් ගනුදෙනු විශ්වාසයෙන් සිදු කරන්න.</string>
+    <string name="hero_desc">ඔබේ 1xBet ගිණුම සහ Fast Cash නියෝජිතයන් අතර ගනුදෙනු ඉල්ලීම් යැවීමට හා ඒවායේ තත්ත්වය බැලීමට මෙය භාවිත කරන්න.</string>
+    <string name="nav_home">මුල් පිටුව</string>
+    <string name="nav_deposit">තැන්පතු</string>
+    <string name="nav_withdraw">මුදල් ආපසු ගැනීම</string>
+    <string name="nav_track">තත්ත්වය බලන්න</string>
+    <string name="nav_admin">පරිපාලක</string>
+    <string name="nav_support">සහාය</string>
+    <string name="btn_start_deposit">තැන්පතු ඉල්ලීම</string>
+    <string name="btn_start_withdraw">මුදල් ලබාගැනීමේ ඉල්ලීම</string>
+    <string name="btn_track">ඉල්ලීමේ තත්ත්වය බලන්න</string>
+    <string name="btn_save_profile">පැතිකඩ සුරකින්න</string>
+    <string name="btn_submit">ආරක්ෂිත ඉල්ලීම යවන්න</string>
+    <string name="status_pending">පොරොත්තුවෙන්</string>
+    <string name="status_processing">සකසමින්</string>
+    <string name="status_completed">සම්පූර්ණයි</string>
+    <string name="status_rejected">ප්‍රතික්ෂේප කළා</string>
+    <string name="network_balance_title">ජාල ශේෂය</string>
+    <string name="responsible_gaming">වයස අවුරුදු 18 හෝ ඊට වැඩි අයට පමණි. සූදුව විනෝදාස්වාදයක් ලෙස පමණක් සලකන්න. ණයට ගත් මුදල් භාවිත නොකරන්න. එය විනෝදයක් නොවන විට නවත්වන්න.</string>
+</resources>

@@ -1,0 +1,351 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function encryptionRequired() {
+      return exists(/databases/$(database)/documents/withdrawal_keys/active) &&
+        get(/databases/$(database)/documents/withdrawal_keys/active).data.enabled == true;
+    }
+
+    function validEnvelope(data) {
+      return data.keys().hasAll(['version', 'keyId', 'wrappedKey', 'nonce', 'ciphertext', 'createdAt']) &&
+        data.keys().hasOnly(['version', 'keyId', 'wrappedKey', 'nonce', 'ciphertext', 'createdAt']) &&
+        data.version == 1 && isValidId(data.keyId) &&
+        data.keyId == get(/databases/$(database)/documents/withdrawal_keys/active).data.keyId &&
+        data.wrappedKey is string && data.wrappedKey.matches('^[A-Za-z0-9_-]{342,683}$') &&
+        data.nonce is string && data.nonce.matches('^[A-Za-z0-9_-]{16}$') &&
+        data.ciphertext is string && data.ciphertext.matches('^[A-Za-z0-9_-]{23,706}$') &&
+        data.createdAt == request.time;
+    }
+
+    // Named operational database: do not permit legacy plaintext withdrawals.
+    function operationalDatabase() {
+      return database != '(default)';
+    }
+
+    function validWithdrawalFields(data) {
+      return data.keys().hasAll(['bank', 'accountNumber', 'accountName']) &&
+        data.bank is string && data.bank.size() >= 1 && data.bank.size() <= 100 &&
+        data.bank.matches('.*[^\\s].*') &&
+        data.accountNumber is string && data.accountNumber.size() >= 6 &&
+        data.accountNumber.size() <= 64 && data.accountNumber.matches('.*[^\\s].*');
+    }
+
+    function validWithdrawalCreate(transactionId) {
+      let data = incoming();
+      return data.type != 'WITHDRAWAL' ?
+        !('encryptedWithdrawal' in data) && !('securityCode' in data) :
+        'encryptedWithdrawal' in data &&
+        data.encryptedWithdrawal == true && !('securityCode' in data) &&
+        encryptionRequired() &&
+        validWithdrawalFields(data) &&
+        existsAfter(/databases/$(database)/documents/transactions/$(transactionId)/private/withdrawal);
+    }
+
+    function objectStorageRequired() {
+      return exists(/databases/$(database)/documents/receipt_policy/active) &&
+        get(/databases/$(database)/documents/receipt_policy/active).data.enabled == true;
+    }
+
+    // Only a trusted server may write a receipt attestation after R2 verification.
+    function verifiedReceipt(data, transactionId) {
+      let path = /databases/$(database)/documents/receipt_attestations/$(data.userId)/receipts/$(transactionId);
+      return exists(path) &&
+        get(path).data.userId == data.userId &&
+        get(path).data.storagePath == data.receiptStoragePath &&
+        get(path).data.sha256 == data.receiptSha256 &&
+        get(path).data.sizeBytes == data.receiptSizeBytes &&
+        get(path).data.mimeType == data.receiptMimeType;
+    }
+
+    function validReceiptFields(data, transactionId) {
+      let fields = ['receiptStoragePath', 'receiptSha256', 'receiptSizeBytes', 'receiptMimeType', 'receiptUploadedAt'];
+      return data.keys().hasAny(fields) ?
+        data.type == 'DEPOSIT' && objectStorageRequired() &&
+        data.keys().hasAll(fields) && !('slipImageBase64' in data) &&
+        data.receiptStoragePath == 'receipts/' + data.userId + '/' + transactionId + '/slip.jpg' &&
+        data.receiptSha256 is string && data.receiptSha256.matches('^[a-f0-9]{64}$') &&
+        data.receiptSizeBytes is int && data.receiptSizeBytes >= 4 && data.receiptSizeBytes <= 255000 &&
+        data.receiptMimeType == 'image/jpeg' && data.receiptUploadedAt == request.time &&
+        exists(/databases/$(database)/documents/receipt_uploaders/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/receipt_uploaders/$(request.auth.uid)).data.enabled == true &&
+        verifiedReceipt(data, transactionId) :
+        (data.type != 'DEPOSIT' || (!objectStorageRequired() && !operationalDatabase()));
+    }
+
+    // A client cannot certify a protected receipt or decrypt a private envelope.
+    // Completion requires a separately reviewed trusted service, not an admin client.
+    // Terminal decisions cannot be reversed by a client. Notes may still be edited.
+    function validClientStatusTransition(before, after) {
+      return before == after ||
+        (before == 'PENDING' && after in ['PROCESSING', 'COMPLETED', 'REJECTED']) ||
+        (before == 'PROCESSING' && after in ['COMPLETED', 'REJECTED']);
+    }
+
+    function clientMayComplete(data) {
+      return !operationalDatabase() && !('encryptedWithdrawal' in data) && !('receiptStoragePath' in data);
+    }
+
+    // The current policy applies only to new requests, not existing transaction review.
+    function withinConfiguredLimits(amount) {
+      let settings = /databases/$(database)/documents/app_config/settings;
+      return !exists(settings) ||
+        (get(settings).data.minTransaction is int &&
+         get(settings).data.maxTransaction is int &&
+         get(settings).data.minTransaction >= 1000 &&
+         get(settings).data.maxTransaction <= 500000 &&
+         get(settings).data.minTransaction <= get(settings).data.maxTransaction &&
+         amount >= get(settings).data.minTransaction &&
+         amount <= get(settings).data.maxTransaction);
+    }
+
+    function requireUniqueReference() {
+      return operationalDatabase();
+    }
+
+    function validNewReference(data, transactionId) {
+      return transactionId.matches('^[A-F0-9]{8}-[A-F0-9]{4}-4[A-F0-9]{3}-[89AB][A-F0-9]{3}-[A-F0-9]{12}$') &&
+        data.reference == 'TXN-' + transactionId;
+    }
+
+    function isValidTransaction(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.reference is string && data.reference.size() >= 4 && data.reference.size() <= 64 &&
+             data.type in ['DEPOSIT', 'WITHDRAWAL'] &&
+             data.status in ['PENDING', 'PROCESSING', 'COMPLETED', 'REJECTED'] &&
+             data.amount is int && data.amount >= 1000 && data.amount <= 500000 &&
+             data.playerId is string && data.playerId.size() >= 4 && data.playerId.size() <= 64 &&
+             data.paymentMethod is string && data.paymentMethod.size() >= 1 && data.paymentMethod.size() <= 64 &&
+             (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 160)) &&
+             (!('userName' in data) || (data.userName is string && data.userName.size() <= 120)) &&
+             (!('agentAccountLabel' in data) || (data.agentAccountLabel is string && data.agentAccountLabel.size() <= 140)) &&
+             (!('agentAccountNumber' in data) || (data.agentAccountNumber is string && data.agentAccountNumber.size() <= 64)) &&
+             (!('receiptKey' in data) || (data.receiptKey is string && data.receiptKey.size() <= 128)) &&
+             (!('slipImageBase64' in data) || (data.slipImageBase64 is string && data.slipImageBase64.size() <= 350000)) &&
+             (!('encryptedWithdrawal' in data) || data.encryptedWithdrawal == true) &&
+             (!('securityCode' in data) || (data.securityCode is string && data.securityCode.size() <= 128)) &&
+             (!('bank' in data) || (data.bank is string && data.bank.size() <= 100)) &&
+             (!('accountNumber' in data) || (data.accountNumber is string && data.accountNumber.size() <= 64)) &&
+             (!('accountName' in data) || (data.accountName is string && data.accountName.size() >= 2 && data.accountName.size() <= 120 && data.accountName.matches('.*[^\\s].*'))) &&
+             (!('contactNumber' in data) || (data.contactNumber is string && data.contactNumber.size() <= 32)) &&
+             (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 300)) &&
+             (!('agentNote' in data) || (data.agentNote is string && data.agentNote.size() <= 300)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.playerId is string && data.playerId.size() <= 64 &&
+             (!('savedPlayerIds' in data) || (data.savedPlayerIds is list && data.savedPlayerIds.size() <= 10)) &&
+             (!('savedBankPresets' in data) || (data.savedBankPresets is list && data.savedBankPresets.size() <= 10)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidNotification(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 400 &&
+             data.type in ['SUBMITTED', 'PROCESSING', 'COMPLETED', 'REJECTED'] &&
+             (!('transactionRef' in data) || (data.transactionRef is string && data.transactionRef.size() <= 64)) &&
+             data.read is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAppConfig(data) {
+      return data.whatsappNumber is string && data.whatsappNumber.size() >= 8 && data.whatsappNumber.size() <= 24 &&
+             data.minTransaction is int && data.minTransaction >= 1000 && data.minTransaction <= 500000 &&
+             data.maxTransaction is int && data.maxTransaction >= data.minTransaction && data.maxTransaction <= 500000 &&
+             data.promoCode is string && data.promoCode.size() >= 1 && data.promoCode.size() <= 32 &&
+             (!('agentAccounts' in data) || (data.agentAccounts is list && data.agentAccounts.size() <= 20)) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /transactions/{transactionId} {
+      allow get: if isSignedIn() && isValidId(transactionId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(transactionId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().keys().hasAll([
+                         'userId', 'reference', 'type', 'status', 'amount',
+                         'playerId', 'paymentMethod', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'userEmail', 'userName', 'reference', 'type', 'status',
+                         'amount', 'playerId', 'paymentMethod', 'agentAccountLabel',
+                         'agentAccountNumber', 'receiptKey', 'slipImageBase64', 'encryptedWithdrawal',
+                         'bank', 'accountNumber', 'accountName', 'contactNumber', 'createdAt', 'updatedAt',
+                         'receiptStoragePath', 'receiptSha256', 'receiptSizeBytes', 'receiptMimeType', 'receiptUploadedAt'
+                       ]) &&
+                       (incoming().type != 'WITHDRAWAL' || 'accountName' in incoming()) &&
+                       (!operationalDatabase() || (
+                         incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+                         (incoming().type == 'DEPOSIT' ?
+                           !incoming().keys().hasAny(['bank', 'accountNumber', 'accountName', 'contactNumber']) :
+                           !incoming().keys().hasAny(['agentAccountLabel', 'agentAccountNumber', 'receiptKey', 'slipImageBase64'])) &&
+                         incoming().playerId.matches('.*[^\\s].*') &&
+                         incoming().paymentMethod.matches('.*[^\\s].*')
+                       )) &&
+                       (!requireUniqueReference() || validNewReference(incoming(), transactionId)) &&
+                       withinConfiguredLimits(incoming().amount) &&
+                       validWithdrawalCreate(transactionId) &&
+                       validReceiptFields(incoming(), transactionId) &&
+                       isValidTransaction(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(transactionId) &&
+                       isValidTransaction(incoming()) &&
+                       isAdmin() &&
+                       incoming().userId == existing().userId &&
+                       incoming().reference == existing().reference &&
+                       incoming().type == existing().type &&
+                       (incoming().type != 'WITHDRAWAL' ||
+                         (incoming().encryptedWithdrawal == true && !('securityCode' in incoming()))) &&
+                       incoming().amount == existing().amount &&
+                       incoming().playerId == existing().playerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       validClientStatusTransition(existing().status, incoming().status) &&
+                       (incoming().status != 'COMPLETED' || existing().status == 'COMPLETED' ||
+                         clientMayComplete(existing())) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'rejectionReason', 'agentNote', 'updatedAt'
+                       ]);
+
+      allow delete: if false;
+
+      match /private/{secretId} {
+        // Trusted backend authorization is required for decryption.
+        allow read, update, delete: if false;
+        allow create: if isSignedIn() && secretId == 'withdrawal' &&
+          isValidId(transactionId) && encryptionRequired() &&
+          !exists(/databases/$(database)/documents/transactions/$(transactionId)) &&
+          getAfter(/databases/$(database)/documents/transactions/$(transactionId)).data.userId == request.auth.uid &&
+          getAfter(/databases/$(database)/documents/transactions/$(transactionId)).data.type == 'WITHDRAWAL' &&
+          getAfter(/databases/$(database)/documents/transactions/$(transactionId)).data.encryptedWithdrawal == true &&
+          validEnvelope(incoming());
+      }
+    }
+
+    match /receipt_attestations/{uid}/receipts/{transactionId} {
+      allow read, write: if false;
+    }
+
+    match /receipt_uploaders/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid && objectStorageRequired();
+      allow list, create, update, delete: if false;
+    }
+
+    match /receipt_policy/{policyId} {
+      allow get: if isSignedIn() && policyId == 'active';
+      allow list, create, update, delete: if false;
+    }
+
+    match /withdrawal_keys/{keyId} {
+      allow get: if isSignedIn() && keyId == 'active';
+      allow list, create, update, delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'name', 'playerId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'name', 'playerId', 'savedPlayerIds', 'savedBankPresets', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'playerId', 'savedPlayerIds', 'savedBankPresets', 'updatedAt']);
+
+      allow delete: if false;
+
+      match /notifications/{notificationId} {
+        allow get: if isSignedIn() && isValidId(notificationId) && (request.auth.uid == userId || isAdmin());
+        allow list: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+
+        allow create: if isSignedIn() &&
+                         isValidId(notificationId) &&
+                         (
+                           isAdmin() ||
+                           (request.auth.uid == userId && incoming().type == 'SUBMITTED' && incoming().read == false)
+                         ) &&
+                         incoming().keys().hasAll(['title', 'message', 'type', 'read', 'createdAt']) &&
+                         incoming().keys().hasOnly(['title', 'message', 'type', 'transactionRef', 'read', 'createdAt']) &&
+                         isValidNotification(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(notificationId) &&
+                         request.auth.uid == userId &&
+                         isValidNotification(incoming()) &&
+                         incoming().title == existing().title &&
+                         incoming().message == existing().message &&
+                         incoming().type == existing().type &&
+                       (incoming().type != 'WITHDRAWAL' ||
+                         (incoming().encryptedWithdrawal == true && !('securityCode' in incoming()))) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+
+        allow delete: if false;
+      }
+    }
+
+    match /app_config/{configId} {
+      allow get: if isSignedIn() && configId == 'settings';
+      allow list: if false;
+      allow create, update: if isSignedIn() &&
+                               configId == 'settings' &&
+                               isAdmin() &&
+                               incoming().keys().hasAll([
+                                 'whatsappNumber', 'minTransaction', 'maxTransaction', 'promoCode', 'updatedAt'
+                               ]) &&
+                               incoming().keys().hasOnly([
+                                 'whatsappNumber', 'minTransaction', 'maxTransaction', 'promoCode', 'agentAccounts', 'updatedAt'
+                               ]) &&
+                               isValidAppConfig(incoming());
+      allow delete: if false;
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && request.auth.uid == adminUid;
+      allow list, create, update, delete: if false;
+    }
+  }
+}
