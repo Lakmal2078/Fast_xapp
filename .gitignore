@@ -115,6 +115,9 @@ client/public/__manus__/version.json
 
 # Android & Gradle
 .gradle/
+.kotlin/
+.wrangler/
+**/.wrangler/
 local.properties
 *.apk
 *.aab
@@ -132,9 +135,16 @@ debug.keystore
 
 # Private release signing material
 *.p12
+*.pfx
 *.jks
 *.keystore
 *.pass
+*.pepk
+*.pk8
+*.pem
+keystore.properties
+signing.properties
+fastcash-release.*
 
 # Variant-specific local Firebase inputs
 /app/src/**/google-services.json

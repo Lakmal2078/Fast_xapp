@@ -33,7 +33,7 @@ bucket_name = "fastcash-production-receipts"
 
 [env.production.vars]
 FIREBASE_PROJECT_ID = "gen-lang-client-0872609348"
-FIRESTORE_DATABASE_ID = "ai-studio-android-fastapp-8ef252b6-cbc4-4431-87dc-fa814754e28a"
+FIRESTORE_DATABASE_ID = "ai-studio-android-fastapp-747d6875-c19d-4d1e-be9f-324b78490f62"
 
 [env.staging]
 name = "fastcash-android-staging"
