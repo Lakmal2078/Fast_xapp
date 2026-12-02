@@ -53,15 +53,24 @@ object SlipOcrHelper {
 
     private val KNOWN_SLIP_LABELS = setOf(
         "transaction summary",
-        "transaction date", "date & time", "date/time", "date", "time",
+        "transaction date & time", "transaction date and time",
+        "date & time", "date and time", "date/time",
+        "transaction date", "transfer date", "tran date", "txn date", "payment date", "value date", "created on", "timestamp",
+        "date", "time",
         "transaction id", "reference no", "reference", "trx id", "txn id",
         "transaction type", "type",
-        "from", "sender name", "sender", "from bank", "sender bank", "from account", "sender account",
-        "to", "to bank", "beneficiary bank", "recipient bank", "to account", "beneficiary account", "recipient account",
+        "from", "sender name", "sender's name", "sender", "from bank", "sender bank", "sender's bank", "from account", "sender account",
+        "to", "to bank", "beneficiary bank", "recipient bank", "to account", "beneficiary account", "recipient account", "account no",
         "recipient", "recipient name", "beneficiary name", "account holder",
         "remarks", "remark", "description", "narration",
+        "amount", "transfer amount", "transaction amount", "total amount", "total", "fee", "charges",
         "transaction status", "status"
     )
+    private val DATE_TIME_REGEX = Regex(
+        """\b((?:\d{4}[-/]\d{2}[-/]\d{2}|\d{1,2}[-/ ]\d{1,2}[-/ ]\d{2,4}|\d{1,2}[-/ ][A-Za-z]{3,9}[-/ ]\d{2,4})(?:\s*,?\s*\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?)?)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val TIME_ONLY_REGEX = Regex("""\b(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?)\b""", RegexOption.IGNORE_CASE)
 
     suspend fun extractDepositDetails(
         jpegBytes: ByteArray,
@@ -190,22 +199,23 @@ object SlipOcrHelper {
 
         val matchedReference = extractReference(rawText)
 
-        val fromBlock = labeledBlock(rawText, "from", "sender name", "sender")
+        val fromBlock = labeledBlock(rawText, "from", "sender's name", "sender name", "sender")
         val senderName = fromBlock.firstOrNull()
         val senderDetail = fromBlock.drop(1).joinToString(" ").takeIf { it.isNotBlank() }
 
         val recipientName = labeledValue(rawText, "recipient name", "beneficiary name", "account holder", "recipient")
+        val extractedDateTime = extractDateTime(rawText)
 
         return SlipOcrResult(
             detectedAmount = matchedAmount,
             detectedAccount = matchedAccount,
             detectedMethod = matchedMethod,
             detectedReference = matchedReference,
-            transactionDate = labeledValue(rawText, "transaction date", "date & time", "date/time", "date", "time"),
+            transactionDate = extractedDateTime,
             paymentStatus = labeledValue(rawText, "transaction status", "status"),
             transferType = transferType,
             sender = senderName,
-            senderBank = labeledValue(rawText, "from bank", "sender bank"),
+            senderBank = labeledValue(rawText, "from bank", "sender's bank", "sender bank"),
             senderAccount = labeledValue(rawText, "from account", "sender account") ?: senderDetail,
             recipientBank = recipientBank,
             recipientAccount = recipientAccount,
@@ -259,6 +269,10 @@ object SlipOcrHelper {
                 val rest = cleaned.removePrefix(known).trimStart()
                 if (rest.startsWith(":") || rest.startsWith("#") || rest.startsWith("-")) return true
             }
+        }
+        // Any "Field Label: value" line (excluding timestamps like "08:15 AM" or "2023-11-08 07:51:36") starts a new field
+        if (Regex("""^[a-z][a-z\s'/-]{1,30}:\s+\S+""").containsMatchIn(cleaned)) {
+            return true
         }
         return false
     }
@@ -379,6 +393,38 @@ object SlipOcrHelper {
         }
 
         return scoredCandidates.maxByOrNull { it.first }?.second
+    }
+
+    private fun extractDateTime(rawText: String): String? {
+        val combined = labeledValue(
+            rawText,
+            "transaction date & time", "transaction date and time",
+            "date & time", "date and time", "date/time",
+            "transaction date", "transfer date", "tran date", "txn date",
+            "payment date", "value date", "created on", "timestamp"
+        )
+        if (!combined.isNullOrBlank()) {
+            // If the labeled date doesn't already include a time, append a separate Time label if present
+            if (!TIME_ONLY_REGEX.containsMatchIn(combined)) {
+                val timePart = labeledValue(rawText, "time", "transaction time", "tran time")
+                if (!timePart.isNullOrBlank()) {
+                    return "$combined $timePart".take(140)
+                }
+            }
+            return combined
+        }
+
+        val datePart = labeledValue(rawText, "date")
+        val timePart = labeledValue(rawText, "time", "transaction time", "tran time")
+        if (!datePart.isNullOrBlank() && !timePart.isNullOrBlank() && !TIME_ONLY_REGEX.containsMatchIn(datePart)) {
+            return "$datePart $timePart".take(140)
+        }
+        if (!datePart.isNullOrBlank()) return datePart
+        if (!timePart.isNullOrBlank()) return timePart
+
+        // Fallback: unlabeled date (+ optional time) anywhere in the slip
+        val candidates = DATE_TIME_REGEX.findAll(rawText).map { it.groupValues[1].trim() }.toList()
+        return (candidates.firstOrNull { TIME_ONLY_REGEX.containsMatchIn(it) } ?: candidates.firstOrNull())?.take(140)
     }
 
     private fun extractReference(rawText: String): String? {

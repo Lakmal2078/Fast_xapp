@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.fastcash.R
@@ -73,6 +74,7 @@ fun WithdrawScreen(
     var showBankPicker by remember { mutableStateOf(false) }
     var bankSearchQuery by remember { mutableStateOf("") }
     val bankList = SriLankaBanks.allBanks
+    var showSecurityCode by remember { mutableStateOf(false) }
     var whatsAppUnavailable by remember(successRef) { mutableStateOf(false) }
 
     LaunchedEffect(pendingWithdrawalWhatsApp) {
@@ -353,10 +355,22 @@ fun WithdrawScreen(
                         OutlinedTextField(
                             value = securityCode,
                             onValueChange = { viewModel.withdrawSecurityCode.value = it },
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            visualTransformation = if (showSecurityCode) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                             placeholder = { Text("From 1xBet Cash withdrawal confirmation", color = TextMuted) },
                             singleLine = true,
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = { showSecurityCode = !showSecurityCode },
+                                    modifier = Modifier.testTag("withdraw_toggle_code_visibility")
+                                ) {
+                                    Icon(
+                                        imageVector = if (showSecurityCode) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                        contentDescription = if (showSecurityCode) "Hide security code" else "Show security code",
+                                        tint = TextSecondary
+                                    )
+                                }
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("withdraw_security_code_input"),

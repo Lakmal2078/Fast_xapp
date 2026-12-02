@@ -1,6 +1,7 @@
 package com.example.fastcash.ui.components
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -17,7 +18,8 @@ data class DepositWhatsAppDetails(
     val agentAccountLabel: String?,
     val agentAccountNumber: String?,
     val receiptRef: String? = null,
-    val senderName: String? = null
+    val senderName: String? = null,
+    val slipDateTime: String? = null
 )
 
 data class WithdrawalWhatsAppDetails(
@@ -39,42 +41,84 @@ object WhatsAppHelper {
 
     fun buildDepositMessage(details: DepositWhatsAppDetails): String = buildString {
         appendLine("*FAST CASH SRI LANKA - DEPOSIT*")
-        appendLine("Reference: ${details.reference}")
-        appendLine("Player ID: ${details.playerId}")
-        appendLine("Amount: LKR ${lkrFormat.format(details.amount)}")
-        appendLine("Method: ${details.paymentMethod}")
+        appendLine()
+        appendLine("*Player ID:*")
+        appendLine("`${details.playerId}`")
+        appendLine()
+        appendLine("*Amount (LKR):*")
+        appendLine("`${details.amount}` (LKR ${lkrFormat.format(details.amount)})")
+        if (!details.slipDateTime.isNullOrBlank()) {
+            appendLine()
+            appendLine("*Slip Date/Time:*")
+            appendLine("`${details.slipDateTime}`")
+        }
+        appendLine()
+        appendLine("*Method:* ${details.paymentMethod}")
         if (!details.agentAccountLabel.isNullOrBlank()) {
-            val accNum = details.agentAccountNumber?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
-            appendLine("To Account: ${details.agentAccountLabel}$accNum")
+            appendLine("*To:* ${details.agentAccountLabel}")
+        }
+        if (!details.agentAccountNumber.isNullOrBlank()) {
+            appendLine("*To Account:*")
+            appendLine("`${details.agentAccountNumber}`")
         }
         if (!details.receiptRef.isNullOrBlank()) {
-            appendLine("Slip Ref: ${details.receiptRef}")
+            appendLine("*Slip Ref:*")
+            appendLine("`${details.receiptRef}`")
         }
         if (!details.senderName.isNullOrBlank()) {
-            appendLine("Sender: ${details.senderName}")
+            appendLine("*Sender:* ${details.senderName}")
         }
-        append("Slip photo uploaded in app.")
+        appendLine()
+        appendLine("*Reference:*")
+        append("`${details.reference}`")
     }
 
     fun buildWithdrawalMessage(details: WithdrawalWhatsAppDetails): String = buildString {
         appendLine("*FAST CASH SRI LANKA - WITHDRAWAL*")
-        appendLine("Reference: ${details.reference}")
-        appendLine("Player ID: ${details.playerId}")
-        appendLine("Amount: LKR ${lkrFormat.format(details.amount)}")
-        appendLine("1xBet Code: ${details.securityCode}")
-        appendLine("Bank: ${details.bank}")
-        appendLine("Account No: ${details.accountNumber}")
-        appendLine("Account Name: ${details.accountName}")
+        appendLine()
+        appendLine("*Player ID:*")
+        appendLine("`${details.playerId}`")
+        appendLine()
+        appendLine("*Amount (LKR):*")
+        appendLine("`${details.amount}` (LKR ${lkrFormat.format(details.amount)})")
+        appendLine()
+        appendLine("*1xBet Code:*")
+        appendLine("`${details.securityCode}`")
+        appendLine()
+        appendLine("*Bank:* ${details.bank}")
+        appendLine("*Account No:*")
+        appendLine("`${details.accountNumber}`")
+        appendLine("*Account Name:*")
+        appendLine("`${details.accountName}`")
         if (!details.contactNumber.isNullOrBlank()) {
-            appendLine("Contact: ${details.contactNumber}")
+            appendLine("*Contact:*")
+            appendLine("`${details.contactNumber}`")
         }
-    }.trimEnd()
+        appendLine()
+        appendLine("*Reference:*")
+        append("`${details.reference}`")
+    }
 
     fun shareWithdrawalReference(context: Context, phoneNumber: String, reference: String): Boolean =
         shareMessage(context, phoneNumber, buildWithdrawalMessage(reference))
 
     fun shareDepositDetails(context: Context, phoneNumber: String, details: DepositWhatsAppDetails): Boolean =
         shareMessage(context, phoneNumber, buildDepositMessage(details))
+
+    fun shareDepositWithSlip(
+        context: Context,
+        phoneNumber: String,
+        details: DepositWhatsAppDetails,
+        jpegBytes: ByteArray?
+    ): Boolean {
+        val message = buildDepositMessage(details)
+        if (jpegBytes != null && jpegBytes.isNotEmpty()) {
+            if (shareSlipImage(context, jpegBytes, message, phoneNumber)) {
+                return true
+            }
+        }
+        return shareMessage(context, phoneNumber, message)
+    }
 
     fun shareWithdrawalDetails(context: Context, phoneNumber: String, details: WithdrawalWhatsAppDetails): Boolean =
         shareMessage(context, phoneNumber, buildWithdrawalMessage(details))
@@ -118,7 +162,8 @@ object WhatsAppHelper {
     fun shareSlipImage(
         context: Context,
         jpegBytes: ByteArray,
-        caption: String
+        caption: String,
+        phoneNumber: String? = null
     ): Boolean {
         return try {
             val slipsDir = File(context.cacheDir, "slips").apply { mkdirs() }
@@ -129,25 +174,38 @@ object WhatsAppHelper {
                 "${context.packageName}.fileprovider",
                 slipFile
             )
-            for (packageName in listOf("com.whatsapp", "com.whatsapp.w4b", null)) {
-                val intent = Intent(Intent.ACTION_SEND).apply {
-                    type = "image/jpeg"
-                    putExtra(Intent.EXTRA_STREAM, contentUri)
-                    putExtra(Intent.EXTRA_TEXT, caption)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    if (packageName != null) setPackage(packageName)
+            val normalizedNumber = phoneNumber?.let(::normalizeWhatsAppNumber)
+
+            fun buildSendIntent(packageName: String?): Intent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/jpeg"
+                putExtra(Intent.EXTRA_STREAM, contentUri)
+                putExtra(Intent.EXTRA_TEXT, caption)
+                if (normalizedNumber != null) {
+                    putExtra("jid", "$normalizedNumber@s.whatsapp.net")
                 }
+                clipData = ClipData.newRawUri("Deposit slip", contentUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (packageName != null) setPackage(packageName)
+            }
+
+            for (packageName in listOf("com.whatsapp", "com.whatsapp.w4b")) {
                 try {
-                    context.startActivity(intent)
+                    context.startActivity(buildSendIntent(packageName))
                     return true
                 } catch (_: ActivityNotFoundException) {
-                    // Try next target
+                    // Try the next WhatsApp package.
                 } catch (_: SecurityException) {
-                    // Try next target
+                    // Try the next WhatsApp package.
                 }
             }
-            false
+
+            val chooser = Intent.createChooser(buildSendIntent(null), "Send deposit slip").apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+            true
         } catch (_: Exception) {
             false
         }

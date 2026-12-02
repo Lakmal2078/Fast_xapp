@@ -85,10 +85,11 @@ fun DepositScreen(
     LaunchedEffect(pendingDepositWhatsApp) {
         val details = pendingDepositWhatsApp ?: return@LaunchedEffect
         viewModel.consumePendingDepositWhatsApp()
-        whatsAppUnavailable = !WhatsAppHelper.shareDepositDetails(
+        whatsAppUnavailable = !WhatsAppHelper.shareDepositWithSlip(
             context = context,
             phoneNumber = appConfig.whatsappNumber,
-            details = details
+            details = details,
+            jpegBytes = lastSlipBytes
         )
     }
 
@@ -205,10 +206,11 @@ fun DepositScreen(
                         onClick = {
                             val details = lastDepositDetails
                             whatsAppUnavailable = if (details != null) {
-                                !WhatsAppHelper.shareDepositDetails(
+                                !WhatsAppHelper.shareDepositWithSlip(
                                     context = context,
                                     phoneNumber = appConfig.whatsappNumber,
-                                    details = details
+                                    details = details,
+                                    jpegBytes = lastSlipBytes
                                 )
                             } else {
                                 !WhatsAppHelper.shareMessage(
@@ -239,17 +241,15 @@ fun DepositScreen(
                         )
                     }
 
-                    if (lastSlipBytes != null) {
+                    if (lastSlipBytes != null && lastDepositDetails != null) {
                         Spacer(modifier = Modifier.height(8.dp))
                         OutlinedButton(
                             onClick = {
-                                val bytes = lastSlipBytes ?: return@OutlinedButton
-                                val caption = lastDepositDetails?.let { WhatsAppHelper.buildDepositMessage(it) }
-                                    ?: "Deposit reference: ${successRef ?: ""}"
-                                whatsAppUnavailable = !WhatsAppHelper.shareSlipImage(
+                                val details = lastDepositDetails ?: return@OutlinedButton
+                                whatsAppUnavailable = !WhatsAppHelper.shareDepositDetails(
                                     context = context,
-                                    jpegBytes = bytes,
-                                    caption = caption
+                                    phoneNumber = appConfig.whatsappNumber,
+                                    details = details
                                 )
                             },
                             modifier = Modifier
@@ -260,7 +260,7 @@ fun DepositScreen(
                             shape = RoundedCornerShape(4.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Image,
+                                imageVector = Icons.AutoMirrored.Filled.Chat,
                                 contentDescription = null,
                                 tint = StatusGreen,
                                 modifier = Modifier.size(18.dp)

@@ -28,14 +28,14 @@ class WithdrawalHandoffTest {
                 contactNumber = "0765865387"
             )
         )
-        assertTrue(message.contains("TXN-W123"))
-        assertTrue(message.contains("1071114543"))
-        assertTrue(message.contains("25,000"))
-        assertTrue(message.contains("SEC99"))
+        assertTrue(message.contains("`TXN-W123`"))
+        assertTrue(message.contains("`1071114543`"))
+        assertTrue(message.contains("`25000` (LKR 25,000)"))
+        assertTrue(message.contains("`SEC99`"))
         assertTrue(message.contains("Sampath Bank"))
-        assertTrue(message.contains("105456146706"))
-        assertTrue(message.contains("Test User"))
-        assertTrue(message.contains("0765865387"))
+        assertTrue(message.contains("`105456146706`"))
+        assertTrue(message.contains("`Test User`"))
+        assertTrue(message.contains("`0765865387`"))
     }
 
     @Test fun depositMessageIncludesRequiredDetails() {
@@ -48,15 +48,17 @@ class WithdrawalHandoffTest {
                 agentAccountLabel = "People's Bank (Walasmulla Branch) · VGS Lakmal",
                 agentAccountNumber = "120200380030196",
                 receiptRef = "36538851",
-                senderName = "Mahesh Niranjan"
+                senderName = "Mahesh Niranjan",
+                slipDateTime = "2023-11-08 07:51:36"
             )
         )
-        assertTrue(message.contains("TXN-D456"))
-        assertTrue(message.contains("1071114543"))
-        assertTrue(message.contains("450,000"))
+        assertTrue(message.contains("`TXN-D456`"))
+        assertTrue(message.contains("`1071114543`"))
+        assertTrue(message.contains("`450000` (LKR 450,000)"))
+        assertTrue(message.contains("`2023-11-08 07:51:36`"))
         assertTrue(message.contains("iPay Fund Transfer"))
-        assertTrue(message.contains("120200380030196"))
-        assertTrue(message.contains("36538851"))
+        assertTrue(message.contains("`120200380030196`"))
+        assertTrue(message.contains("`36538851`"))
         assertTrue(message.contains("Mahesh Niranjan"))
     }
 

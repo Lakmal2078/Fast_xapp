@@ -336,6 +336,7 @@ class FastCashViewModel(
     val depositSuccessRef = MutableStateFlow<String?>(null)
     val depositError = MutableStateFlow<String?>(null)
     val depositOcrSender = MutableStateFlow<String?>(null)
+    val depositOcrDateTime = MutableStateFlow<String?>(null)
     val lastDepositSlipJpegBytes = MutableStateFlow<ByteArray?>(null)
     val lastDepositWhatsAppDetails = MutableStateFlow<DepositWhatsAppDetails?>(null)
     val pendingDepositWhatsAppLaunch = MutableStateFlow<DepositWhatsAppDetails?>(null)
@@ -478,12 +479,14 @@ class FastCashViewModel(
             ocrResult.detectedAmount?.let { depositAmount.value = it.toString() }
             ocrResult.detectedReference?.let { depositReceiptRef.value = it }
             depositOcrSender.value = ocrResult.sender
+            depositOcrDateTime.value = ocrResult.transactionDate
 
             val detectedParts = buildList {
                 ocrResult.detectedAmount?.let { add("LKR $it") }
                 ocrResult.detectedAccount?.let { add(it.bankName) }
                     ?: ocrResult.detectedMethod?.let { add(it) }
                 ocrResult.detectedReference?.let { add("Ref $it") }
+                ocrResult.transactionDate?.let { add(it) }
             }
             if (detectedParts.isNotEmpty()) {
                 depositOcrMatched.value = true
@@ -504,6 +507,7 @@ class FastCashViewModel(
             depositOcrMatched.value = false
             depositOcrSummary.value = null
             depositOcrSender.value = null
+            depositOcrDateTime.value = null
         }
     }
 
@@ -514,6 +518,7 @@ class FastCashViewModel(
         depositOcrMatched.value = false
         depositReceiptRef.value = ""
         depositOcrSender.value = null
+        depositOcrDateTime.value = null
         if (clearBytes) {
             lastDepositSlipJpegBytes.value = null
         }
@@ -585,7 +590,8 @@ class FastCashViewModel(
                         agentAccountLabel = destination?.displayLabel,
                         agentAccountNumber = destination?.accountNumber,
                         receiptRef = receipt,
-                        senderName = depositOcrSender.value
+                        senderName = depositOcrSender.value,
+                        slipDateTime = depositOcrDateTime.value
                     )
                     lastDepositWhatsAppDetails.value = details
                     pendingDepositWhatsAppLaunch.value = details

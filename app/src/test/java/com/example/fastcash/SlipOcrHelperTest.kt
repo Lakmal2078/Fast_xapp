@@ -122,6 +122,30 @@ class SlipOcrHelperTest {
     }
 
     @Test
+    fun extractsSeparateDateAndTimeLinesAndSenderName() {
+        val sampleText = """
+            Sender's Name: MS A M S DILEKA
+            Sender's Bank: Bank of Ceylon
+            Beneficiary Bank: People's Bank
+            Date: 02/12/2026
+            Time: 08:15 AM
+            Amount: LKR 15,000.00
+        """.trimIndent()
+
+        val result = SlipOcrHelper.parseOcrText(
+            rawText = sampleText,
+            agentAccounts = SyntheticAgentAccounts.accounts,
+            minAmount = 1000L,
+            maxAmount = 500000L
+        )
+
+        assertEquals("02/12/2026 08:15 AM", result.transactionDate)
+        assertEquals("MS A M S DILEKA", result.sender)
+        assertEquals("Bank of Ceylon", result.senderBank)
+        assertEquals("pb_walasmulla", result.detectedAccount?.id)
+    }
+
+    @Test
     fun ignoresOutOfRangeAmountsAndEmptyText() {
         val result = SlipOcrHelper.parseOcrText(
             rawText = "Unclear photo\nBalance LKR 250.00",
