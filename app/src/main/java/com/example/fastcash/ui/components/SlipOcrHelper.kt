@@ -56,7 +56,7 @@ object SlipOcrHelper {
         "transaction date & time", "transaction date and time",
         "date & time", "date and time", "date/time",
         "transaction date", "transfer date", "tran date", "txn date", "payment date", "value date", "created on", "timestamp",
-        "date", "time",
+        "transaction time", "tran time", "txn time", "date", "time",
         "transaction id", "reference no", "reference", "trx id", "txn id",
         "transaction type", "type",
         "from", "sender name", "sender's name", "sender", "from bank", "sender bank", "sender's bank", "from account", "sender account",
@@ -67,7 +67,7 @@ object SlipOcrHelper {
         "transaction status", "status"
     )
     private val DATE_TIME_REGEX = Regex(
-        """\b((?:\d{4}[-/]\d{2}[-/]\d{2}|\d{1,2}[-/ ]\d{1,2}[-/ ]\d{2,4}|\d{1,2}[-/ ][A-Za-z]{3,9}[-/ ]\d{2,4})(?:\s*,?\s*\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?)?)\b""",
+        """\b((?:\d{4}[-/.]\d{2}[-/.]\d{2}|\d{1,2}[-/. ]\d{1,2}[-/. ]\d{2,4}|\d{1,2}[-/ ][A-Za-z]{3,9}[-/ ]\d{2,4}|[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{2,4})(?:\s*,?\s*\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?)?)\b""",
         RegexOption.IGNORE_CASE
     )
     private val TIME_ONLY_REGEX = Regex("""\b(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?)\b""", RegexOption.IGNORE_CASE)

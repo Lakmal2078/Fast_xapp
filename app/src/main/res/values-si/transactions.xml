@@ -37,4 +37,7 @@
   <string name="tx_withdraw_whatsapp_unavailable">WhatsApp විවෘත කළ නොහැක. එය ස්ථාපනය කර නැති වුවත්, සුරැකි ඉල්ලීමේ තත්ත්වය පහතින් බලන්න.</string>
   <string name="tx_deposit_share_details">ස්ලිප් සහ විස්තර WhatsApp වෙත යවන්න</string>
   <string name="tx_deposit_share_slip">විස්තර පමණක් WhatsApp වෙත යවන්න</string>
+  <string name="tx_whatsapp_template_label">WHATSAPP පණිවිඩ ආකෘතිය</string>
+  <string name="tx_copy_message">පණිවිඩය පිටපත් කරන්න</string>
+  <string name="tx_message_copied">WhatsApp පණිවිඩය පිටපත් කළා</string>
 </resources>

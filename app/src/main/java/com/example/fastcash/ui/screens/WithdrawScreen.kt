@@ -40,6 +40,7 @@ import com.example.fastcash.ui.components.SavedBankPresetsRow
 import com.example.fastcash.ui.components.SavedPlayerIdChipsRow
 import com.example.fastcash.ui.components.TimelineView
 import com.example.fastcash.ui.components.WhatsAppHelper
+import com.example.fastcash.ui.components.WhatsAppMessagePreviewCard
 import com.example.fastcash.ui.components.transactionLabels
 import com.example.fastcash.ui.theme.*
 import com.example.fastcash.ui.viewmodel.FastCashViewModel
@@ -160,7 +161,21 @@ fun WithdrawScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                     TimelineView(status = TransactionStatus.PENDING)
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
+                    val previewMessage = remember(lastWithdrawalDetails, savedReference) {
+                        lastWithdrawalDetails?.let { WhatsAppHelper.buildWithdrawalMessage(it) }
+                            ?: WhatsAppHelper.buildWithdrawalMessage(savedReference)
+                    }
+                    WhatsAppMessagePreviewCard(
+                        title = labels.getString(R.string.tx_whatsapp_template_label),
+                        copyLabel = labels.getString(R.string.tx_copy_message),
+                        copiedFeedback = labels.getString(R.string.tx_message_copied),
+                        message = previewMessage,
+                        accentColor = NeonPink,
+                        copyButtonTag = "withdraw_copy_whatsapp_btn"
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
                     Button(
                         onClick = {
                             val details = lastWithdrawalDetails

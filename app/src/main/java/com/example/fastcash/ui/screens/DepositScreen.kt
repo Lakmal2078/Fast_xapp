@@ -11,7 +11,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -39,6 +41,7 @@ import com.example.fastcash.ui.components.SlipImageHelper
 import com.example.fastcash.ui.components.SlipOcrHelper
 import com.example.fastcash.ui.components.TimelineView
 import com.example.fastcash.ui.components.WhatsAppHelper
+import com.example.fastcash.ui.components.WhatsAppMessagePreviewCard
 import com.example.fastcash.ui.components.transactionLabels
 import com.example.fastcash.ui.theme.*
 import com.example.fastcash.ui.viewmodel.FastCashViewModel
@@ -145,7 +148,7 @@ fun DepositScreen(
                 colors = CardDefaults.cardColors(containerColor = DarkCard)
             ) {
                 Column(
-                    modifier = Modifier.padding(24.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Box(
@@ -201,7 +204,21 @@ fun DepositScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                     TimelineView(status = TransactionStatus.PENDING)
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
+                    val previewMessage = remember(lastDepositDetails, successRef) {
+                        lastDepositDetails?.let { WhatsAppHelper.buildDepositMessage(it) }
+                            ?: "Deposit reference: ${successRef ?: ""}"
+                    }
+                    WhatsAppMessagePreviewCard(
+                        title = labels.getString(R.string.tx_whatsapp_template_label),
+                        copyLabel = labels.getString(R.string.tx_copy_message),
+                        copiedFeedback = labels.getString(R.string.tx_message_copied),
+                        message = previewMessage,
+                        accentColor = NeonCyan,
+                        copyButtonTag = "deposit_copy_whatsapp_btn"
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
                     Button(
                         onClick = {
                             val details = lastDepositDetails

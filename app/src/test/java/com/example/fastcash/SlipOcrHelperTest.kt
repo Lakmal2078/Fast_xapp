@@ -146,6 +146,25 @@ class SlipOcrHelperTest {
     }
 
     @Test
+    fun extractsUnlabeledDotAndMonthNameDateTimeFormats() {
+        val dotSlip = """
+            Bank of Ceylon CDM
+            02.12.2026 14:30
+            Amount: LKR 12,000.00
+        """.trimIndent()
+        val dotResult = SlipOcrHelper.parseOcrText(dotSlip, SyntheticAgentAccounts.accounts, 1000L, 500000L)
+        assertEquals("02.12.2026 14:30", dotResult.transactionDate)
+
+        val monthSlip = """
+            Transfer Receipt
+            Dec 02, 2026 08:15 AM
+            Amount: LKR 20,000.00
+        """.trimIndent()
+        val monthResult = SlipOcrHelper.parseOcrText(monthSlip, SyntheticAgentAccounts.accounts, 1000L, 500000L)
+        assertEquals("Dec 02, 2026 08:15 AM", monthResult.transactionDate)
+    }
+
+    @Test
     fun ignoresOutOfRangeAmountsAndEmptyText() {
         val result = SlipOcrHelper.parseOcrText(
             rawText = "Unclear photo\nBalance LKR 250.00",

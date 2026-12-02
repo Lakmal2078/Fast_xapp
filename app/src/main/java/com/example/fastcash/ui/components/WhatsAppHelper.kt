@@ -123,20 +123,35 @@ object WhatsAppHelper {
     fun shareWithdrawalDetails(context: Context, phoneNumber: String, details: WithdrawalWhatsAppDetails): Boolean =
         shareMessage(context, phoneNumber, buildWithdrawalMessage(details))
 
-    fun shareMessage(context: Context, phoneNumber: String, message: String): Boolean {
-        val number = normalizeWhatsAppNumber(phoneNumber) ?: return false
+    fun buildDirectChatUrl(phoneNumber: String, message: String): String? {
+        val number = normalizeWhatsAppNumber(phoneNumber) ?: return null
+        val encodedText = java.net.URLEncoder.encode(message, Charsets.UTF_8.name()).replace("+", "%20")
+        return "https://wa.me/$number?text=$encodedText"
+    }
 
-        val uri = Uri.Builder()
-            .scheme("https")
-            .authority("wa.me")
-            .appendPath(number)
-            .appendQueryParameter("text", message)
-            .build()
+    fun buildDirectChatIntent(
+        phoneNumber: String,
+        message: String,
+        packageName: String? = null,
+        addNewTaskFlag: Boolean = false
+    ): Intent? {
+        val url = buildDirectChatUrl(phoneNumber, message) ?: return null
+        return Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            if (packageName != null) setPackage(packageName)
+            if (addNewTaskFlag) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    fun shareMessage(context: Context, phoneNumber: String, message: String): Boolean {
+        val needsNewTask = context !is android.app.Activity
 
         for (packageName in listOf("com.whatsapp", "com.whatsapp.w4b")) {
-            val intent = Intent(Intent.ACTION_VIEW, uri)
-                .setPackage(packageName)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val intent = buildDirectChatIntent(
+                phoneNumber = phoneNumber,
+                message = message,
+                packageName = packageName,
+                addNewTaskFlag = needsNewTask
+            ) ?: return false
             try {
                 context.startActivity(intent)
                 return true
@@ -147,8 +162,12 @@ object WhatsAppHelper {
             }
         }
 
-        val fallbackIntent = Intent(Intent.ACTION_VIEW, uri)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val fallbackIntent = buildDirectChatIntent(
+            phoneNumber = phoneNumber,
+            message = message,
+            packageName = null,
+            addNewTaskFlag = needsNewTask
+        ) ?: return false
         return try {
             context.startActivity(fallbackIntent)
             true
@@ -175,6 +194,7 @@ object WhatsAppHelper {
                 slipFile
             )
             val normalizedNumber = phoneNumber?.let(::normalizeWhatsAppNumber)
+            val needsNewTask = context !is android.app.Activity
 
             fun buildSendIntent(packageName: String?): Intent = Intent(Intent.ACTION_SEND).apply {
                 type = "image/jpeg"
@@ -185,7 +205,7 @@ object WhatsAppHelper {
                 }
                 clipData = ClipData.newRawUri("Deposit slip", contentUri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (needsNewTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 if (packageName != null) setPackage(packageName)
             }
 
@@ -202,7 +222,7 @@ object WhatsAppHelper {
 
             val chooser = Intent.createChooser(buildSendIntent(null), "Send deposit slip").apply {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (needsNewTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)
             true

@@ -62,6 +62,39 @@ class WithdrawalHandoffTest {
         assertTrue(message.contains("Mahesh Niranjan"))
     }
 
+    @Test fun depositMessageOmitsSlipDateTimeWhenUnavailable() {
+        val message = WhatsAppHelper.buildDepositMessage(
+            DepositWhatsAppDetails(
+                reference = "TXN-D789",
+                amount = 10000L,
+                playerId = "1071114543",
+                paymentMethod = "Bank transfer",
+                agentAccountLabel = "Sampath Bank",
+                agentAccountNumber = "105456146706",
+                slipDateTime = null
+            )
+        )
+        assertTrue(!message.contains("Slip Date/Time"))
+    }
+
+    @Test fun directChatUrlEncodesFormattedTemplateAndSlipDateTime() {
+        val message = WhatsAppHelper.buildDepositMessage(
+            DepositWhatsAppDetails(
+                reference = "TXN-D456",
+                amount = 25000L,
+                playerId = "1071114543",
+                paymentMethod = "Bank transfer",
+                agentAccountLabel = "People's Bank",
+                agentAccountNumber = "120200380030196",
+                slipDateTime = "02/12/2026 08:15 AM"
+            )
+        )
+        val url = WhatsAppHelper.buildDirectChatUrl("0765865387", message)
+        assertTrue(url != null && url.startsWith("https://wa.me/94765865387?text="))
+        assertTrue(url!!.contains("TXN-D456"))
+        assertTrue(url.contains("02%2F12%2F2026%2008%3A15%20AM"))
+    }
+
     @Test fun normalizesSriLankanWhatsappNumbers() {
         assertEquals("94765865387", WhatsAppHelper.normalizeWhatsAppNumber("+94 76-586 5387"))
         assertEquals("94765865387", WhatsAppHelper.normalizeWhatsAppNumber("0765865387"))

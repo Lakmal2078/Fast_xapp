@@ -37,4 +37,7 @@
   <string name="tx_withdraw_whatsapp_unavailable">WhatsApp could not open. If it is not installed, you can still track the saved request below.</string>
   <string name="tx_deposit_share_details">Send slip &amp; details via WhatsApp</string>
   <string name="tx_deposit_share_slip">Send text details only (direct chat)</string>
+  <string name="tx_whatsapp_template_label">WHATSAPP MESSAGE TEMPLATE</string>
+  <string name="tx_copy_message">Copy message</string>
+  <string name="tx_message_copied">WhatsApp message copied</string>
 </resources>
