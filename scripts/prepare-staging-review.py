@@ -33,7 +33,7 @@ def stage_rules(source):
         "return request.auth != null;":"""return request.auth != null &&
         exists(/databases/$(database)/documents/staging_testers/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/staging_testers/$(request.auth.uid)).data.enabled == true;""",
-        "return !operationalDatabase() && !('encryptedWithdrawal' in data) && !('receiptStoragePath' in data);":"return false;",
+        "return !('encryptedWithdrawal' in data) && !('receiptStoragePath' in data);":"return false;",
         # Only the trusted settlement service may create a completion notification.
         "isValidNotification(incoming());":"""isValidNotification(incoming()) &&
                          incoming().type != 'COMPLETED';""",
