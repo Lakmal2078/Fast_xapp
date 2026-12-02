@@ -33,6 +33,16 @@ def stage_rules(source):
         "return request.auth != null;":"""return request.auth != null &&
         exists(/databases/$(database)/documents/staging_testers/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/staging_testers/$(request.auth.uid)).data.enabled == true;""",
+        """          withdrawalKeyExists() ?
+            (encryptionRequired() &&
+             'encryptedWithdrawal' in data && data.encryptedWithdrawal == true && !('securityCode' in data) &&
+             existsAfter(/databases/$(database)/documents/transactions/$(transactionId)/private/withdrawal)) :
+            (!('encryptedWithdrawal' in data) && 'securityCode' in data &&
+             data.securityCode is string && data.securityCode.size() >= 1 && data.securityCode.size() <= 128)""":"""          encryptionRequired() &&
+            'encryptedWithdrawal' in data && data.encryptedWithdrawal == true && !('securityCode' in data) &&
+            existsAfter(/databases/$(database)/documents/transactions/$(transactionId)/private/withdrawal)""",
+        """                         !withdrawalKeyExists() ||
+                         (encryptionRequired() && incoming().encryptedWithdrawal == true && !('securityCode' in incoming()))""":"""                         (encryptionRequired() && incoming().encryptedWithdrawal == true && !('securityCode' in incoming()))""",
         "return !('encryptedWithdrawal' in data) && !('receiptStoragePath' in data);":"return false;",
         # Only the trusted settlement service may create a completion notification.
         "isValidNotification(incoming());":"""isValidNotification(incoming()) &&
@@ -51,6 +61,11 @@ def stage_rules(source):
     }
 
 """+marker)
+    admin_create_pattern = re.compile(
+        r"(match /admins/\{adminUid\} \{\s+allow get:[^\n]+\n)\s+allow create:[\s\S]*?(?=\n\s+allow list, update, delete: if false;)"
+    )
+    require(len(admin_create_pattern.findall(source))==1)
+    source=admin_create_pattern.sub(r"\1      allow create: if false;", source)
     return "// STAGING REVIEW ONLY: server-provisioned tester allowlist; no plaintext withdrawal or client completion.\n"+source
 
 def prepare(root, stage_cfg, prod_cfg, *, receipt_bucket=False):
