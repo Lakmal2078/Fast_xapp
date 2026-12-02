@@ -1,10 +1,16 @@
 package com.example.fastcash
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -51,6 +57,8 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.example.fastcash.data.repository.configuredFirestore
 import com.example.fastcash.data.security.StagingIdentityGuard
+import com.example.fastcash.notifications.FastCashNotificationHelper
+import com.google.firebase.messaging.FirebaseMessaging
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -178,6 +186,37 @@ fun FastCashAuthenticatedApp(viewModel: FastCashViewModel) {
     val unreadCount by viewModel.unreadNotificationsCount.collectAsState()
     val isNotifOpen by viewModel.isNotificationsSheetOpen.collectAsState()
     val isAdmin by viewModel.isAdmin.collectAsState()
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+
+    LaunchedEffect(Unit) {
+        FastCashNotificationHelper.ensureChannel(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        runCatching {
+            FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+                if (!token.isNullOrBlank()) {
+                    FastCashNotificationHelper.cacheToken(context, token)
+                }
+            }
+        }
+        val trackRef = (context as? ComponentActivity)?.intent
+            ?.getStringExtra(FastCashNotificationHelper.EXTRA_TRACK_REF)
+        if (!trackRef.isNullOrBlank()) {
+            viewModel.trackSearchQuery.value = trackRef
+            viewModel.trackTransaction(trackRef)
+            viewModel.navigateTo(ScreenDestination.TRACK)
+        }
+    }
     val isAdminMode by viewModel.isAdminMode.collectAsState()
     val allNotifs by viewModel.allNotifications.collectAsState()
     val latestAlert by viewModel.latestUnreadAgentAlert.collectAsState()

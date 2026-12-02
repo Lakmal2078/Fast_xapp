@@ -6,6 +6,7 @@ import { createD1RateLimiter } from './distributed-rate-limiter';
 import { readBoundedJson } from './bounded-json';
 import { processSettlementOutbox } from './settlement-outbox';
 import { createFirestoreOutboxSink } from './trusted-firestore';
+import { computeLiveAgentStatus } from './agent-status';
 
 export interface Env extends ReceiptBindings, ProvisionBindings {
   SETTLEMENT_SYNC_ENABLED?: string;
@@ -61,6 +62,25 @@ customerApi.post('/slips/verify-ocr', async (c) => {
     if ((!jpeg && !png) || (body.image_base64.startsWith('data:image/jpeg;') && !jpeg) ||
         (body.image_base64.startsWith('data:image/png;') && !png))
       return c.json({error:'Invalid image'},400);
+
+    // Check for duplicate receipt SHA-256 in D1 attestations if available
+    const hashBytes = await crypto.subtle.digest('SHA-256', binaryData);
+    const receiptSha256 = Array.from(new Uint8Array(hashBytes), b => b.toString(16).padStart(2, '0')).join('');
+    let duplicateWarning: { detected: boolean; existing_reference?: string } = { detected: false };
+    if (c.env.DB) {
+      try {
+        const customer = c.get('customer');
+        const existing = await c.env.DB.prepare(
+          'SELECT transaction_ref FROM receipt_attestations WHERE owner_uid = ? AND receipt_sha256 = ? LIMIT 1'
+        ).bind(customer, receiptSha256).first<{ transaction_ref: string }>();
+        if (existing?.transaction_ref) {
+          duplicateWarning = { detected: true, existing_reference: existing.transaction_ref };
+        }
+      } catch {
+        // Ignore if receipt_attestations table is not present in minimal local DBs.
+      }
+    }
+
     let extractedData = {
       bank: 'Unknown',
       amount: 0,
@@ -118,6 +138,8 @@ customerApi.post('/slips/verify-ocr', async (c) => {
     return c.json({
       success: true,
       data: extractedData,
+      duplicate_warning: duplicateWarning,
+      receipt_sha256: receiptSha256,
       timestamp: Date.now()
     });
   } catch (err: any) {
@@ -138,9 +160,15 @@ app.get('/api/status', (c) => {
     status: 'online',
     service: 'Fast Cash Sri Lanka Edge API & AI Engine',
     timestamp: Date.now(),
-    features: ['REST_API', 'WORKERS_AI_OCR', 'EDGE_STORAGE'],
+    features: ['REST_API', 'WORKERS_AI_OCR', 'EDGE_STORAGE', 'AGENT_STATUS', 'FCM_PUSH'],
     version: '1.2.0'
   });
+});
+
+// Live Agent Status & Estimated Processing Time
+app.get('/api/agent-status', async (c) => {
+  const status = await computeLiveAgentStatus(c.env.DB);
+  return c.json(status);
 });
 
 // Disabled until an isolated token broker and scheduled trigger are explicitly configured.

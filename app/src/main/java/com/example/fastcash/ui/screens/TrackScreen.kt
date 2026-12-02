@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.sp
 import com.example.fastcash.R
 import com.example.fastcash.BuildConfig
 import com.example.fastcash.data.model.TransactionStatus
+import com.example.fastcash.ui.components.DigitalReceiptHelper
+import com.example.fastcash.ui.components.LiveHistoryFilterBar
 import com.example.fastcash.ui.components.LocalHistoryFilterHeader
 import com.example.fastcash.ui.components.LocalHistoryItemCard
 import com.example.fastcash.ui.components.SlipImageHelper
@@ -49,6 +51,10 @@ fun TrackScreen(
     val trackedResult by viewModel.trackedResult.collectAsState()
     val isSearched by viewModel.isTrackSearched.collectAsState()
     val allTransactions by viewModel.playerFirestoreTransactions.collectAsState()
+    val filteredTransactions by viewModel.filteredPlayerTransactions.collectAsState()
+    val historyTypeFilter by viewModel.historyTypeFilter.collectAsState()
+    val historyStatusFilter by viewModel.historyStatusFilter.collectAsState()
+    val historySearchQuery by viewModel.historySearchQuery.collectAsState()
     val localHistory by viewModel.localTransactionHistory.collectAsState()
     val localFilterType by viewModel.localHistoryFilterType.collectAsState()
     val localSearchQuery by viewModel.localHistorySearchQuery.collectAsState()
@@ -262,6 +268,34 @@ fun TrackScreen(
                             Spacer(modifier = Modifier.height(16.dp))
                             TimelineView(status = tx.parsedStatus)
 
+                            Spacer(modifier = Modifier.height(12.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    val shared = DigitalReceiptHelper.shareDigitalReceipt(context, tx)
+                                    if (!shared) {
+                                        Toast.makeText(context, "Unable to share receipt", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("share_digital_receipt_btn"),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, NeonCyan.copy(alpha = 0.6f)),
+                                shape = RoundedCornerShape(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Share,
+                                    contentDescription = null,
+                                    tint = NeonCyan,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (language == "si") "ඩිජිටල් රිසිට්පත බෙදාගන්න" else "SHARE DIGITAL RECEIPT",
+                                    color = NeonCyan,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+
                             if (!tx.agentNote.isNullOrBlank()) {
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Card(
@@ -429,6 +463,16 @@ fun TrackScreen(
                     color = NeonCyan
                 )
                 Spacer(modifier = Modifier.height(8.dp))
+                LiveHistoryFilterBar(
+                    language = language,
+                    selectedType = historyTypeFilter,
+                    selectedStatus = historyStatusFilter,
+                    searchQuery = historySearchQuery,
+                    onSelectType = { viewModel.historyTypeFilter.value = it },
+                    onSelectStatus = { viewModel.historyStatusFilter.value = it },
+                    onQueryChange = { viewModel.historySearchQuery.value = it }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
             }
         }
 
@@ -458,7 +502,7 @@ fun TrackScreen(
                 }
             }
         }
-        items(if (BuildConfig.TRANSACTION_WINDOW_ENABLED) historyPage?.items ?: allTransactions else allTransactions) { tx ->
+        items(if (BuildConfig.TRANSACTION_WINDOW_ENABLED) historyPage?.items ?: filteredTransactions else filteredTransactions) { tx ->
             Card(
                 modifier = Modifier
                     .fillMaxWidth()

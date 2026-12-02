@@ -45,6 +45,7 @@ fun HomeScreen(
     val content by viewModel.content.collectAsState()
     val language by viewModel.selectedLanguage.collectAsState()
     val transactions by viewModel.allTransactions.collectAsState()
+    val agentStatus by viewModel.agentStatus.collectAsState()
     val recentTransactions = transactions.take(3)
     val context = LocalContext.current
 
@@ -164,6 +165,58 @@ fun HomeScreen(
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "Track by reference",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            val statusColor = if (agentStatus.isOnline) StatusGreen else StatusYellow
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, statusColor.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                    .testTag("live_agent_status_card"),
+                colors = CardDefaults.cardColors(containerColor = DarkCard)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(statusColor)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = agentStatus.statusText,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = agentStatus.etaText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = NeonCyan,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                    if (agentStatus.queueDepth > 0) {
+                        Text(
+                            text = if (language == "si") "පෝලිම: ${agentStatus.queueDepth}" else "Queue: ${agentStatus.queueDepth}",
                             style = MaterialTheme.typography.labelSmall,
                             color = TextMuted
                         )

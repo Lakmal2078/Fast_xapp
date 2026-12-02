@@ -8,6 +8,8 @@ import com.example.fastcash.data.model.AdminReviewPolicy
 import com.example.fastcash.data.model.AdminQueueKind
 import com.example.fastcash.data.model.AdminQueuePage
 import com.example.fastcash.data.model.AgentDestinationAccount
+import com.example.fastcash.data.model.AgentStatusEstimator
+import com.example.fastcash.data.model.AgentStatusSnapshot
 import com.example.fastcash.data.model.DefaultAgentAccounts
 import com.example.fastcash.data.model.FirestoreAppConfig
 import com.example.fastcash.data.model.PaymentConfigSnapshot
@@ -27,8 +29,10 @@ import com.example.fastcash.data.repository.FirestoreFastCashRepository
 import com.example.fastcash.data.repository.TransactionHistoryRepository
 import com.example.fastcash.data.security.WithdrawalFailureMessage
 import com.example.fastcash.ui.components.DepositWhatsAppDetails
+import com.example.fastcash.ui.components.DuplicateReceiptChecker
 import com.example.fastcash.ui.components.ProcessedSlip
 import com.example.fastcash.ui.components.SlipOcrResult
+import com.example.fastcash.ui.components.TransactionHistoryFilter
 import com.example.fastcash.ui.components.WithdrawalWhatsAppDetails
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -164,6 +168,32 @@ class FastCashViewModel(
     val allTransactions: StateFlow<List<TransactionEntity>> = playerFirestoreTransactions
         .map { list -> list.map { it.toEntity() } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+    // Live Agent Status & Estimated Processing Time
+    val agentStatus: StateFlow<AgentStatusSnapshot> = combine(
+        playerFirestoreTransactions,
+        selectedLanguage
+    ) { txs, lang ->
+        AgentStatusEstimator.compute(txs, lang)
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        AgentStatusEstimator.compute(emptyList(), "si")
+    )
+
+    // Live Firestore History Search & Filter
+    val historyTypeFilter = MutableStateFlow<String?>(null)
+    val historyStatusFilter = MutableStateFlow<String?>(null)
+    val historySearchQuery = MutableStateFlow("")
+
+    val filteredPlayerTransactions: StateFlow<List<FirestoreTransaction>> = combine(
+        playerFirestoreTransactions,
+        historyTypeFilter,
+        historyStatusFilter,
+        historySearchQuery
+    ) { txs, type, status, query ->
+        TransactionHistoryFilter.filter(txs, type, status, query)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
     val localHistoryFilterType = MutableStateFlow<TransactionType?>(null)
     val localHistorySearchQuery = MutableStateFlow("")
@@ -348,6 +378,7 @@ class FastCashViewModel(
     val depositReceiptRef = MutableStateFlow("")
     val depositSlipBase64 = MutableStateFlow<String?>(null)
     val depositSlipSizeKb = MutableStateFlow<Int?>(null)
+    val depositSlipSha256 = MutableStateFlow<String?>(null)
     val depositOcrSummary = MutableStateFlow<String?>(null)
     val depositOcrMatched = MutableStateFlow(false)
     val depositIsProcessingSlip = MutableStateFlow(false)
@@ -357,6 +388,14 @@ class FastCashViewModel(
     val depositOcrSender = MutableStateFlow<String?>(null)
     val depositOcrDateTime = MutableStateFlow<String?>(null)
     val lastDepositSlipJpegBytes = MutableStateFlow<ByteArray?>(null)
+    val duplicateSlipWarning: StateFlow<String?> = combine(
+        depositSlipSha256,
+        depositReceiptRef,
+        playerFirestoreTransactions,
+        selectedLanguage
+    ) { sha, ref, txs, lang ->
+        DuplicateReceiptChecker.findDuplicate(sha, ref, txs, lang)?.matchReason
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
     val lastDepositWhatsAppDetails = MutableStateFlow<DepositWhatsAppDetails?>(null)
     val pendingDepositWhatsAppLaunch = MutableStateFlow<DepositWhatsAppDetails?>(null)
     val isSavingPreset = MutableStateFlow(false)
@@ -500,6 +539,7 @@ class FastCashViewModel(
     fun setProcessedSlip(slip: ProcessedSlip, ocrResult: SlipOcrResult? = null) {
         depositSlipBase64.value = slip.base64
         depositSlipSizeKb.value = slip.sizeKb
+        depositSlipSha256.value = runCatching { DuplicateReceiptChecker.sha256Hex(slip.jpegBytes) }.getOrNull()
         lastDepositSlipJpegBytes.value = slip.jpegBytes
         depositError.value = null
 
@@ -544,6 +584,7 @@ class FastCashViewModel(
     fun clearSelectedSlip(clearBytes: Boolean = true) {
         depositSlipBase64.value = null
         depositSlipSizeKb.value = null
+        depositSlipSha256.value = null
         depositOcrSummary.value = null
         depositOcrMatched.value = false
         depositReceiptRef.value = ""

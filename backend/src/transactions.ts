@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono';
 import type { Env } from './index';
 import { readBoundedJson } from './bounded-json';
+import { registerFcmToken } from './fcm-notifier';
 
 export type Bindings = { Bindings: Env; Variables: { customer: string } };
 export const customerApi = new Hono<Bindings>();
@@ -10,7 +11,7 @@ export async function digest(value: string) {
 }
 
 customerApi.use('*', async (c, next) => {
-  if (c.req.path === '/api/status') return next();
+  if (c.req.path === '/api/status' || c.req.path === '/api/agent-status') return next();
   c.header('Cache-Control', 'private, no-store');
   if (!c.env.DB) return c.json({ error: 'Storage unavailable' }, 503);
   const token = /^Bearer ([a-f0-9]{64})$/.exec(c.req.header('Authorization') ?? '')?.[1];
@@ -129,3 +130,16 @@ customerApi.get('/settings', async c => c.json(await c.env.DB!.prepare(
 ).first()));
 // Notifications are local until the backend has owner-scoped notification records.
 customerApi.get('/notifications', c => c.json([]));
+customerApi.post('/notifications/token', async c => {
+  const parsed = await readBoundedJson(c.req.raw, 2048);
+  if (parsed.ok === false) return c.json({ error: 'Invalid request body' }, parsed.status);
+  const body = parsed.value;
+  if (!body || typeof body.token !== 'string' || !bounded(body.token, 512, 16)) {
+    return c.json({ error: 'Invalid FCM token' }, 400);
+  }
+  const platform = typeof body.platform === 'string' && bounded(body.platform, 32, 2)
+    ? body.platform.trim()
+    : 'android';
+  await registerFcmToken(c.env.DB!, c.get('customer'), body.token.trim(), platform);
+  return c.json({ ok: true });
+});

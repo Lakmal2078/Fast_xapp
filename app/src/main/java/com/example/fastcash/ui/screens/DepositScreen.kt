@@ -76,6 +76,7 @@ fun DepositScreen(
     val lastDepositDetails by viewModel.lastDepositWhatsAppDetails.collectAsState()
     val pendingDepositWhatsApp by viewModel.pendingDepositWhatsAppLaunch.collectAsState()
     val lastSlipBytes by viewModel.lastDepositSlipJpegBytes.collectAsState()
+    val duplicateSlipWarning by viewModel.duplicateSlipWarning.collectAsState()
     // Use the atomic metadata/data snapshot to exclude stale derived-flow values.
     val agentAccounts = observedAccounts.filter { paymentConfig.allowsPayment(it) }
 
@@ -765,6 +766,33 @@ fun DepositScreen(
                                                 text = ocrSummary ?: "",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = pillColor,
+                                                fontSize = 11.sp
+                                            )
+                                        }
+                                    }
+
+                                    if (!duplicateSlipWarning.isNullOrBlank()) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(StatusRed.copy(alpha = 0.14f))
+                                                .border(1.dp, StatusRed.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                                .testTag("deposit_duplicate_warning"),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.WarningAmber,
+                                                contentDescription = null,
+                                                tint = StatusRed,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = duplicateSlipWarning ?: "",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = StatusRed,
                                                 fontSize = 11.sp
                                             )
                                         }
