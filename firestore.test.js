@@ -774,3 +774,27 @@ test("Active withdrawal key is read-only for all clients; private registries are
     await assertFails(db.doc("withdrawal_reviewers/"+uid).set({enabled:true}));
   }
 });
+
+test("Verified owner email can bootstrap own admin doc; unverified or wrong users cannot", async () => {
+  require("firebase/compat/firestore");
+  const ts = require("firebase/compat/app").default.firestore.FieldValue.serverTimestamp;
+  const owner = testEnv.authenticatedContext("owner_uid_1", {
+    email: "lakmalsujith25@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const unverifiedOwner = testEnv.authenticatedContext("owner_uid_2", {
+    email: "lakmalsujith25@gmail.com",
+    email_verified: false,
+  }).firestore();
+  const other = testEnv.authenticatedContext(BOB_UID, {
+    email: "bob@example.com",
+    email_verified: true,
+  }).firestore();
+
+  await assertFails(other.doc("admins/" + BOB_UID).set({role: "admin", email: "bob@example.com", createdAt: ts()}));
+  await assertFails(unverifiedOwner.doc("admins/owner_uid_2").set({role: "admin", email: "lakmalsujith25@gmail.com", createdAt: ts()}));
+  await assertFails(owner.doc("admins/" + BOB_UID).set({role: "admin", email: "lakmalsujith25@gmail.com", createdAt: ts()}));
+  await assertSucceeds(owner.doc("admins/owner_uid_1").set({role: "admin", email: "lakmalsujith25@gmail.com", createdAt: ts()}));
+  await assertFails(owner.doc("admins/owner_uid_1").update({role: "superadmin"}));
+  await assertFails(owner.doc("admins/owner_uid_1").delete());
+});

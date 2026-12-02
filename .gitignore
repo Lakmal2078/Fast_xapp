@@ -130,8 +130,8 @@ debug.keystore
 *-debug.log
 
 
-# Local Firebase Android configuration (provided by CI secret)
-/app/google-services.json
+# Local Firebase Android configuration (keep tracked in AI Studio workspace; CI overwrites it in workflow)
+# /app/google-services.json
 
 # Private release signing material
 *.p12

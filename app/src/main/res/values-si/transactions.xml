@@ -33,6 +33,8 @@
   <string name="tx_history">ඔබේ ගනුදෙනු ඉතිහාසය</string>
   <string name="tx_deposit_receipt_saved">ඔබේ රිසිට්පත ඉල්ලීම සමඟ සුරැකුණා. පහතින් එහි තත්ත්වය බලන්න.</string>
   <string name="tx_withdraw_confirmation">ඔබේ මුදල් බැංකු ගිණුමට යැවූ විට යෙදුමෙන් දැනුම් දෙනු ලැබේ.</string>
-  <string name="tx_withdraw_share_reference">යොමු අංකය WhatsApp හරහා බෙදාගන්න</string>
+  <string name="tx_withdraw_share_reference">විස්තර WhatsApp හරහා යවන්න</string>
   <string name="tx_withdraw_whatsapp_unavailable">WhatsApp විවෘත කළ නොහැක. එය ස්ථාපනය කර නැති වුවත්, සුරැකි ඉල්ලීමේ තත්ත්වය පහතින් බලන්න.</string>
+  <string name="tx_deposit_share_details">විස්තර WhatsApp හරහා යවන්න</string>
+  <string name="tx_deposit_share_slip">ස්ලිප් ෆොටෝ එක WhatsApp හරහා යවන්න</string>
 </resources>

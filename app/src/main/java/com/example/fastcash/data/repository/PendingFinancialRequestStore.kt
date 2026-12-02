@@ -28,7 +28,9 @@ internal class PendingFinancialRequestStore(context: Context, databaseId: String
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val alias = "fastcash_pending_request_hmac_v1"
         val secret = (keyStore.getKey(alias, null) as? SecretKey) ?: run {
-            check(prefs.all.isEmpty()) { "Pending request authentication key unavailable" }
+            if (prefs.all.isNotEmpty()) {
+                prefs.edit().clear().commit()
+            }
             KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, "AndroidKeyStore").apply {
                 init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
                     .setDigests(KeyProperties.DIGEST_SHA256).build())
@@ -39,6 +41,18 @@ internal class PendingFinancialRequestStore(context: Context, databaseId: String
             Mac.getInstance("HmacSHA256").apply { init(secret) }.doFinal(bytes)
                 .joinToString("") { "%02x".format(it.toInt() and 0xff) }
         } finally { bytes.fill(0) }
+    }
+
+    fun peek(uid: String, type: String): Request? = synchronized(lock) {
+        val stored = prefs.getString(key(uid, type), null) ?: return@synchronized null
+        val idPart = stored.substringBefore(':')
+        runCatching { Request(UUID.fromString(idPart).toString().uppercase()) }.getOrNull()
+    }
+
+    fun matches(uid: String, type: String, fields: List<Any?>): Boolean = synchronized(lock) {
+        val stored = prefs.getString(key(uid, type), null) ?: return@synchronized false
+        val parts = stored.split(':', limit = 2)
+        parts.size == 2 && parts[1] == fingerprint(fields)
     }
 
     fun existing(uid: String, type: String, fields: List<Any?>): Request? = synchronized(lock) {
@@ -73,9 +87,14 @@ internal class PendingFinancialRequestStore(context: Context, databaseId: String
     fun acknowledge(uid: String, type: String, reference: String) = synchronized(lock) {
         val key = key(uid, type)
         val value = prefs.getString(key, null) ?: return@synchronized
-        if (Request(value.substringBefore(':')).reference == reference) {
+        val storedId = value.substringBefore(':')
+        if (runCatching { Request(UUID.fromString(storedId).toString().uppercase()).reference == reference }.getOrDefault(false)) {
             check(prefs.edit().remove(key).commit()) { "Could not acknowledge request" }
         }
+    }
+
+    fun clear(uid: String, type: String) = synchronized(lock) {
+        prefs.edit().remove(key(uid, type)).commit()
     }
 
     private companion object { val lock = Any() }

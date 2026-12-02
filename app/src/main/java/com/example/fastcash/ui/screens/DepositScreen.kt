@@ -38,6 +38,7 @@ import com.example.fastcash.ui.components.SavedPlayerIdChipsRow
 import com.example.fastcash.ui.components.SlipImageHelper
 import com.example.fastcash.ui.components.SlipOcrHelper
 import com.example.fastcash.ui.components.TimelineView
+import com.example.fastcash.ui.components.WhatsAppHelper
 import com.example.fastcash.ui.components.transactionLabels
 import com.example.fastcash.ui.theme.*
 import com.example.fastcash.ui.viewmodel.FastCashViewModel
@@ -69,6 +70,9 @@ fun DepositScreen(
     val isSavingPreset by viewModel.isSavingPreset.collectAsState()
     val paymentConfig by viewModel.paymentConfig.collectAsState()
     val observedAccounts by viewModel.agentAccounts.collectAsState()
+    val lastDepositDetails by viewModel.lastDepositWhatsAppDetails.collectAsState()
+    val pendingDepositWhatsApp by viewModel.pendingDepositWhatsAppLaunch.collectAsState()
+    val lastSlipBytes by viewModel.lastDepositSlipJpegBytes.collectAsState()
     // Use the atomic metadata/data snapshot to exclude stale derived-flow values.
     val agentAccounts = observedAccounts.filter { paymentConfig.allowsPayment(it) }
 
@@ -76,6 +80,17 @@ fun DepositScreen(
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     var revealedAccountIds by remember { mutableStateOf(setOf<String>()) }
+    var whatsAppUnavailable by remember(successRef) { mutableStateOf(false) }
+
+    LaunchedEffect(pendingDepositWhatsApp) {
+        val details = pendingDepositWhatsApp ?: return@LaunchedEffect
+        viewModel.consumePendingDepositWhatsApp()
+        whatsAppUnavailable = !WhatsAppHelper.shareDepositDetails(
+            context = context,
+            phoneNumber = appConfig.whatsappNumber,
+            details = details
+        )
+    }
 
     val slipPreviewBitmap = remember(slipBase64) {
         SlipImageHelper.decodeBase64ToImageBitmap(slipBase64)
@@ -186,6 +201,89 @@ fun DepositScreen(
                     TimelineView(status = TransactionStatus.PENDING)
 
                     Spacer(modifier = Modifier.height(20.dp))
+                    Button(
+                        onClick = {
+                            val details = lastDepositDetails
+                            whatsAppUnavailable = if (details != null) {
+                                !WhatsAppHelper.shareDepositDetails(
+                                    context = context,
+                                    phoneNumber = appConfig.whatsappNumber,
+                                    details = details
+                                )
+                            } else {
+                                !WhatsAppHelper.shareMessage(
+                                    context = context,
+                                    phoneNumber = appConfig.whatsappNumber,
+                                    message = "Deposit reference: ${successRef ?: ""}"
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("deposit_whatsapp_btn"),
+                        colors = ButtonDefaults.buttonColors(containerColor = StatusGreen),
+                        shape = RoundedCornerShape(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Chat,
+                            contentDescription = null,
+                            tint = DarkBackground,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = labels.getString(R.string.tx_deposit_share_details),
+                            color = DarkBackground,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+
+                    if (lastSlipBytes != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                val bytes = lastSlipBytes ?: return@OutlinedButton
+                                val caption = lastDepositDetails?.let { WhatsAppHelper.buildDepositMessage(it) }
+                                    ?: "Deposit reference: ${successRef ?: ""}"
+                                whatsAppUnavailable = !WhatsAppHelper.shareSlipImage(
+                                    context = context,
+                                    jpegBytes = bytes,
+                                    caption = caption
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                                .testTag("deposit_share_slip_btn"),
+                            border = BorderStroke(1.dp, StatusGreen),
+                            shape = RoundedCornerShape(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Image,
+                                contentDescription = null,
+                                tint = StatusGreen,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = labels.getString(R.string.tx_deposit_share_slip),
+                                color = StatusGreen,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+
+                    if (whatsAppUnavailable) {
+                        Text(
+                            text = labels.getString(R.string.tx_withdraw_whatsapp_unavailable),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
                     OutlinedButton(
                         onClick = {
                             val ref = successRef

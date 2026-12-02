@@ -66,15 +66,27 @@ fun WithdrawScreen(
     val savedPlayerIds by viewModel.savedPlayerIds.collectAsState()
     val savedBankPresets by viewModel.savedBankPresets.collectAsState()
     val isSavingPreset by viewModel.isSavingPreset.collectAsState()
+    val lastWithdrawalDetails by viewModel.lastWithdrawalWhatsAppDetails.collectAsState()
+    val pendingWithdrawalWhatsApp by viewModel.pendingWithdrawalWhatsAppLaunch.collectAsState()
 
     val context = LocalContext.current
     var showBankPicker by remember { mutableStateOf(false) }
     var bankSearchQuery by remember { mutableStateOf("") }
     val bankList = SriLankaBanks.allBanks
+    var whatsAppUnavailable by remember(successRef) { mutableStateOf(false) }
+
+    LaunchedEffect(pendingWithdrawalWhatsApp) {
+        val details = pendingWithdrawalWhatsApp ?: return@LaunchedEffect
+        viewModel.consumePendingWithdrawalWhatsApp()
+        whatsAppUnavailable = !WhatsAppHelper.shareWithdrawalDetails(
+            context = context,
+            phoneNumber = appConfig.whatsappNumber,
+            details = details
+        )
+    }
 
     val savedReference = successRef
     if (savedReference != null) {
-        var whatsAppUnavailable by remember(savedReference) { mutableStateOf(false) }
         Box(
             modifier = modifier
                 .fillMaxSize()
@@ -149,11 +161,20 @@ fun WithdrawScreen(
                     Spacer(modifier = Modifier.height(20.dp))
                     Button(
                         onClick = {
-                            whatsAppUnavailable = !WhatsAppHelper.shareWithdrawalReference(
-                                context = context,
-                                phoneNumber = appConfig.whatsappNumber,
-                                reference = savedReference
-                            )
+                            val details = lastWithdrawalDetails
+                            whatsAppUnavailable = if (details != null) {
+                                !WhatsAppHelper.shareWithdrawalDetails(
+                                    context = context,
+                                    phoneNumber = appConfig.whatsappNumber,
+                                    details = details
+                                )
+                            } else {
+                                !WhatsAppHelper.shareWithdrawalReference(
+                                    context = context,
+                                    phoneNumber = appConfig.whatsappNumber,
+                                    reference = savedReference
+                                )
+                            }
                         },
                         modifier = Modifier
                             .fillMaxWidth()

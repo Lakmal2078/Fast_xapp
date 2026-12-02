@@ -101,6 +101,26 @@ class FirestoreFastCashRepository(
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch" }
         emit(false)
+        val currentUser = auth.currentUser
+        if (currentUser != null &&
+            currentUser.uid == uid &&
+            currentUser.isEmailVerified &&
+            currentUser.email.equals(OWNER_ADMIN_EMAIL, ignoreCase = true)
+        ) {
+            runCatching {
+                val adminRef = db.collection("admins").document(uid)
+                val existing = adminRef.get(Source.SERVER).await()
+                if (!existing.exists()) {
+                    adminRef.set(
+                        mapOf(
+                            "role" to "admin",
+                            "email" to OWNER_ADMIN_EMAIL,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            }
+        }
         emitAll(
             db.collection("admins").document(uid)
                 .snapshots(MetadataChanges.INCLUDE)
@@ -112,6 +132,33 @@ class FirestoreFastCashRepository(
     }.catch { error ->
         if (error is CancellationException) throw error
         emit(false)
+    }
+
+    private suspend fun resolveOrBeginRequest(
+        uid: String,
+        type: String,
+        fields: List<Any?>
+    ): Pair<PendingFinancialRequestStore.Request, Boolean> {
+        val existing = pending.peek(uid, type)
+        if (existing != null) {
+            if (pending.matches(uid, type, fields)) {
+                return existing to previouslySubmitted(uid, existing.reference, existing.id)
+            }
+            if (previouslySubmitted(uid, existing.reference, existing.id)) {
+                pending.acknowledge(uid, type, existing.reference)
+            } else {
+                pending.clear(uid, type)
+            }
+        }
+        return pending.begin(uid, type, fields) to false
+    }
+
+    private fun isTransientFirestoreError(error: Throwable): Boolean {
+        val code = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()?.code
+        return code == FirebaseFirestoreException.Code.UNAVAILABLE ||
+            code == FirebaseFirestoreException.Code.DEADLINE_EXCEEDED
     }
 
     fun observePlayerTransactions(userId: String, limit: Long? = null): Flow<List<FirestoreTransaction>> = flow {
@@ -349,18 +396,19 @@ class FirestoreFastCashRepository(
             require(cleanSlip.length <= 350000) { "Slip image exceeds allowed size" }
 
             if (destination == null) throw PaymentDetailsUnconfirmedException()
+            validateCurrentAmount(uid, amount, destination)
             val requestFields = listOf(
                 amount, playerId.trim(), paymentMethod.trim(), destination.displayLabel,
-                destination?.accountNumber, receiptKey?.trim(), cleanSlip
+                destination.accountNumber, receiptKey?.trim(), cleanSlip
             )
-            val existingRequest = pending.existing(uid, "DEPOSIT", requestFields)
-            if (existingRequest == null) validateCurrentAmount(uid, amount, destination)
-            val request = existingRequest ?: pending.begin(uid, "DEPOSIT", requestFields)
+            val (request, alreadySubmitted) = resolveOrBeginRequest(uid, "DEPOSIT", requestFields)
             val reference = request.reference
+            if (alreadySubmitted) {
+                pending.acknowledge(uid, "DEPOSIT", reference)
+                return Result.success(reference)
+            }
             val txDoc = db.collection("transactions").document(request.id)
             docPath = txDoc.path
-            if (previouslySubmitted(uid, reference, request.id)) return Result.success(reference)
-            if (existingRequest != null) validateCurrentAmount(uid, amount, destination)
 
             val objectMode = BuildConfig.RECEIPT_STORAGE_MODE == "object_storage"
             val receipt = if (objectMode) {
@@ -382,8 +430,8 @@ class FirestoreFastCashRepository(
                 "amount" to amount,
                 "playerId" to playerId.trim(),
                 "paymentMethod" to paymentMethod.trim(),
-                "agentAccountLabel" to destination?.displayLabel?.take(140),
-                "agentAccountNumber" to destination?.accountNumber?.take(64),
+                "agentAccountLabel" to destination.displayLabel.take(140),
+                "agentAccountNumber" to destination.accountNumber.take(64),
                 "receiptKey" to receiptKey?.trim()?.take(128)?.takeIf { it.isNotBlank() },
                 "slipImageBase64" to if (objectMode) null else cleanSlip,
                 "receiptStoragePath" to receipt?.storagePath,
@@ -406,11 +454,15 @@ class FirestoreFastCashRepository(
                 "createdAt" to FieldValue.serverTimestamp()
             )
             db.batch().set(txDoc, payload).set(notifDoc, notifPayload).commit().await()
+            pending.acknowledge(uid, "DEPOSIT", reference)
 
             Result.success(reference)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (!isTransientFirestoreError(e)) {
+                auth.currentUser?.uid?.let { runCatching { pending.clear(it, "DEPOSIT") } }
+            }
             handleFirestoreError(e, OperationType.CREATE, docPath)
             Result.failure(e)
         }
@@ -437,17 +489,17 @@ class FirestoreFastCashRepository(
             require(accountNumber.trim().length in 6..64) { "Valid bank account number is required" }
             require(accountName.trim().length in 2..120) { "Account holder name is required" }
 
-            // The non-exportable Android Keystore HMAC binds the code without storing it.
+            validateCurrentAmount(uid, amount)
             val requestFields = listOf(
                 amount, playerId.trim(), bank.trim(), accountNumber.trim(),
                 accountName.trim(), contactNumber.trim(), securityCode.trim()
             )
-            val existingRequest = pending.existing(uid, "WITHDRAWAL", requestFields)
-            if (existingRequest != null &&
-                previouslySubmitted(uid, existingRequest.reference, existingRequest.id)) {
-                return Result.success(existingRequest.reference)
+            val (request, alreadySubmitted) = resolveOrBeginRequest(uid, "WITHDRAWAL", requestFields)
+            val reference = request.reference
+            if (alreadySubmitted) {
+                pending.acknowledge(uid, "WITHDRAWAL", reference)
+                return Result.success(reference)
             }
-            validateCurrentAmount(uid, amount)
 
             val keyConfig = if (BuildConfig.WITHDRAWAL_CODE_ENCRYPTION_ENABLED) {
                 docPath = "withdrawal_keys/active"
@@ -458,9 +510,8 @@ class FirestoreFastCashRepository(
             }
             val useEncryptedEnvelope = keyConfig != null && keyConfig.exists() && keyConfig.getBoolean("enabled") == true
 
-            val request: PendingFinancialRequestStore.Request
-            val reference: String
-            val txDoc: com.google.firebase.firestore.DocumentReference
+            val txDoc = db.collection("transactions").document(request.id)
+            docPath = txDoc.path
             var sealedEnvelope: WithdrawalSecretEnvelope.Sealed? = null
 
             if (useEncryptedEnvelope) {
@@ -478,20 +529,11 @@ class FirestoreFastCashRepository(
                 } catch (_: Exception) {
                     throw WithdrawalFailure(WithdrawalFailureKind.ENCRYPTION_UNAVAILABLE)
                 }
-                request = existingRequest ?: pending.begin(uid, "WITHDRAWAL", requestFields)
-                reference = request.reference
-                txDoc = db.collection("transactions").document(request.id)
-                docPath = txDoc.path
                 sealedEnvelope = try {
                     WithdrawalSecretEnvelope.seal(securityCode.trim(), uid, txDoc.id, keyId, recipient)
                 } catch (_: Exception) {
                     throw WithdrawalFailure(WithdrawalFailureKind.ENCRYPTION_UNAVAILABLE)
                 }
-            } else {
-                request = existingRequest ?: pending.begin(uid, "WITHDRAWAL", requestFields)
-                reference = request.reference
-                txDoc = db.collection("transactions").document(request.id)
-                docPath = txDoc.path
             }
             check(auth.currentUser?.uid == uid) { "Session changed" }
 
@@ -537,11 +579,15 @@ class FirestoreFastCashRepository(
                 ))
             }
             batch.commit().await()
+            pending.acknowledge(uid, "WITHDRAWAL", reference)
 
             Result.success(reference)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (!isTransientFirestoreError(e)) {
+                auth.currentUser?.uid?.let { runCatching { pending.clear(it, "WITHDRAWAL") } }
+            }
             handleFirestoreError(e, OperationType.CREATE, docPath)
             Result.failure(e)
         }
@@ -1026,6 +1072,10 @@ class FirestoreFastCashRepository(
             Result.success(Unit)
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { handleFirestoreError(e, OperationType.WRITE, path); Result.failure(e) }
+    }
+
+    private companion object {
+        const val OWNER_ADMIN_EMAIL = "lakmalsujith25@gmail.com"
     }
 
 }

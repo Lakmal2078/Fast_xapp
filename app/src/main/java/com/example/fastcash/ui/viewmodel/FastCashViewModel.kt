@@ -23,8 +23,10 @@ import com.example.fastcash.data.model.TransactionStatus
 import com.example.fastcash.data.model.TransactionHistoryPage
 import com.example.fastcash.data.repository.FirestoreFastCashRepository
 import com.example.fastcash.data.security.WithdrawalFailureMessage
+import com.example.fastcash.ui.components.DepositWhatsAppDetails
 import com.example.fastcash.ui.components.ProcessedSlip
 import com.example.fastcash.ui.components.SlipOcrResult
+import com.example.fastcash.ui.components.WithdrawalWhatsAppDetails
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -333,6 +335,10 @@ class FastCashViewModel(
     val depositIsSubmitting = MutableStateFlow(false)
     val depositSuccessRef = MutableStateFlow<String?>(null)
     val depositError = MutableStateFlow<String?>(null)
+    val depositOcrSender = MutableStateFlow<String?>(null)
+    val lastDepositSlipJpegBytes = MutableStateFlow<ByteArray?>(null)
+    val lastDepositWhatsAppDetails = MutableStateFlow<DepositWhatsAppDetails?>(null)
+    val pendingDepositWhatsAppLaunch = MutableStateFlow<DepositWhatsAppDetails?>(null)
     val isSavingPreset = MutableStateFlow(false)
 
     // Withdrawal State
@@ -346,6 +352,8 @@ class FastCashViewModel(
     val withdrawIsSubmitting = MutableStateFlow(false)
     val withdrawSuccessRef = MutableStateFlow<String?>(null)
     val withdrawError = MutableStateFlow<String?>(null)
+    val lastWithdrawalWhatsAppDetails = MutableStateFlow<WithdrawalWhatsAppDetails?>(null)
+    val pendingWithdrawalWhatsAppLaunch = MutableStateFlow<WithdrawalWhatsAppDetails?>(null)
 
     // Tracking State
     val trackSearchQuery = MutableStateFlow("")
@@ -461,6 +469,7 @@ class FastCashViewModel(
     fun setProcessedSlip(slip: ProcessedSlip, ocrResult: SlipOcrResult? = null) {
         depositSlipBase64.value = slip.base64
         depositSlipSizeKb.value = slip.sizeKb
+        lastDepositSlipJpegBytes.value = slip.jpegBytes
         depositError.value = null
 
         if (ocrResult != null) {
@@ -468,6 +477,7 @@ class FastCashViewModel(
                 ?: ocrResult.detectedMethod?.let { depositPaymentMethod.value = it }
             ocrResult.detectedAmount?.let { depositAmount.value = it.toString() }
             ocrResult.detectedReference?.let { depositReceiptRef.value = it }
+            depositOcrSender.value = ocrResult.sender
 
             val detectedParts = buildList {
                 ocrResult.detectedAmount?.let { add("LKR $it") }
@@ -493,15 +503,20 @@ class FastCashViewModel(
         } else {
             depositOcrMatched.value = false
             depositOcrSummary.value = null
+            depositOcrSender.value = null
         }
     }
 
-    fun clearSelectedSlip() {
+    fun clearSelectedSlip(clearBytes: Boolean = true) {
         depositSlipBase64.value = null
         depositSlipSizeKb.value = null
         depositOcrSummary.value = null
         depositOcrMatched.value = false
         depositReceiptRef.value = ""
+        depositOcrSender.value = null
+        if (clearBytes) {
+            lastDepositSlipJpegBytes.value = null
+        }
     }
 
     fun submitDeposit() {
@@ -562,31 +577,57 @@ class FastCashViewModel(
                     if (cleanPlayerId !in savedPlayerIds.value) {
                         savePlayerIdPreset(cleanPlayerId)
                     }
+                    val details = DepositWhatsAppDetails(
+                        reference = ref,
+                        amount = amount,
+                        playerId = cleanPlayerId,
+                        paymentMethod = method,
+                        agentAccountLabel = destination?.displayLabel,
+                        agentAccountNumber = destination?.accountNumber,
+                        receiptRef = receipt,
+                        senderName = depositOcrSender.value
+                    )
+                    lastDepositWhatsAppDetails.value = details
+                    pendingDepositWhatsAppLaunch.value = details
                     depositSuccessRef.value = ref
                     depositAmount.value = ""
                     depositReceiptRef.value = ""
-                    clearSelectedSlip()
+                    clearSelectedSlip(clearBytes = false)
                 },
                 onFailure = { e ->
-                    depositError.value = if (e is PaymentDetailsUnconfirmedException) {
-                        paymentDetailsUnconfirmedMessage(selectedLanguage.value)
-                    } else if (selectedLanguage.value == "si") {
-                        "තැන්පතු ඉල්ලීම යැවීමට නොහැකි විය."
-                    } else "Failed to submit deposit request"
+                    val code = unwrapFirestoreError(e)?.code
+                    depositError.value = when {
+                        e is PaymentDetailsUnconfirmedException ->
+                            paymentDetailsUnconfirmedMessage(selectedLanguage.value)
+                        code == FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                            if (selectedLanguage.value == "si") "අවසර දෝෂයකි. කරුණාකර නැවත පිවිස උත්සාහ කරන්න."
+                            else "Permission denied. Please sign in again and retry."
+                        code == FirebaseFirestoreException.Code.UNAVAILABLE ||
+                            code == FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ->
+                            if (selectedLanguage.value == "si") "අන්තර්ජාල සම්බන්ධතාව පරීක්ෂා කර නැවත උත්සාහ කරන්න."
+                            else "Network error. Check your connection and retry."
+                        selectedLanguage.value == "si" ->
+                            "තැන්පතු ඉල්ලීම යැවීමට නොහැකි විය. විස්තර පරීක්ෂා කර නැවත උත්සාහ කරන්න."
+                        else -> "Failed to submit deposit request. Check details and retry."
+                    }
                 }
             )
             depositIsSubmitting.value = false
         }
     }
 
+    fun consumePendingDepositWhatsApp() {
+        pendingDepositWhatsAppLaunch.value = null
+    }
+
     fun resetDepositSuccess() {
         depositSuccessRef.value?.let {
-            if (!repository.acknowledgeSubmission(currentUserId, "DEPOSIT", it)) {
-                depositError.value = "Request saved, but confirmation could not be recorded. Please retry confirmation."
-                return
-            }
+            repository.acknowledgeSubmission(currentUserId, "DEPOSIT", it)
         }
         depositSuccessRef.value = null
+        lastDepositWhatsAppDetails.value = null
+        pendingDepositWhatsAppLaunch.value = null
+        lastDepositSlipJpegBytes.value = null
     }
 
     fun submitWithdrawal() {
@@ -665,6 +706,18 @@ class FastCashViewModel(
                     ) {
                         saveBankPresetInternal(bankName, cleanAccount, cleanAccountName, contact.ifBlank { null })
                     }
+                    val details = WithdrawalWhatsAppDetails(
+                        reference = ref,
+                        amount = amount,
+                        playerId = cleanPlayerId,
+                        securityCode = cleanCode,
+                        bank = bankName,
+                        accountNumber = cleanAccount,
+                        accountName = cleanAccountName,
+                        contactNumber = contact.ifBlank { null }
+                    )
+                    lastWithdrawalWhatsAppDetails.value = details
+                    pendingWithdrawalWhatsAppLaunch.value = details
                     withdrawSuccessRef.value = ref
                     withdrawAmount.value = ""
                     withdrawSecurityCode.value = ""
@@ -678,6 +731,10 @@ class FastCashViewModel(
             )
             withdrawIsSubmitting.value = false
         }
+    }
+
+    fun consumePendingWithdrawalWhatsApp() {
+        pendingWithdrawalWhatsAppLaunch.value = null
     }
 
     fun savePlayerIdPreset(rawPlayerId: String) {
@@ -749,12 +806,11 @@ class FastCashViewModel(
 
     fun resetWithdrawalSuccess() {
         withdrawSuccessRef.value?.let {
-            if (!repository.acknowledgeSubmission(currentUserId, "WITHDRAWAL", it)) {
-                withdrawError.value = "Request saved, but confirmation could not be recorded. Please retry confirmation."
-                return
-            }
+            repository.acknowledgeSubmission(currentUserId, "WITHDRAWAL", it)
         }
         withdrawSuccessRef.value = null
+        lastWithdrawalWhatsAppDetails.value = null
+        pendingWithdrawalWhatsAppLaunch.value = null
     }
 
     fun trackTransaction(ref: String) {
