@@ -123,10 +123,20 @@ object WhatsAppHelper {
     fun shareWithdrawalDetails(context: Context, phoneNumber: String, details: WithdrawalWhatsAppDetails): Boolean =
         shareMessage(context, phoneNumber, buildWithdrawalMessage(details))
 
-    fun buildDirectChatUrl(phoneNumber: String, message: String): String? {
+    private fun encodePhoneAndText(phoneNumber: String, message: String): Pair<String, String>? {
         val number = normalizeWhatsAppNumber(phoneNumber) ?: return null
         val encodedText = java.net.URLEncoder.encode(message, Charsets.UTF_8.name()).replace("+", "%20")
+        return number to encodedText
+    }
+
+    fun buildDirectChatUrl(phoneNumber: String, message: String): String? {
+        val (number, encodedText) = encodePhoneAndText(phoneNumber, message) ?: return null
         return "https://wa.me/$number?text=$encodedText"
+    }
+
+    fun buildNativeChatUri(phoneNumber: String, message: String): Uri? {
+        val (number, encodedText) = encodePhoneAndText(phoneNumber, message) ?: return null
+        return Uri.parse("whatsapp://send?phone=$number&text=$encodedText")
     }
 
     fun buildDirectChatIntent(
@@ -135,8 +145,13 @@ object WhatsAppHelper {
         packageName: String? = null,
         addNewTaskFlag: Boolean = false
     ): Intent? {
-        val url = buildDirectChatUrl(phoneNumber, message) ?: return null
-        return Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        val uri = if (packageName != null) {
+            // Use whatsapp://send for direct app launches so WhatsApp does not fail resolving wa.me links.
+            buildNativeChatUri(phoneNumber, message)
+        } else {
+            buildDirectChatUrl(phoneNumber, message)?.let(Uri::parse)
+        } ?: return null
+        return Intent(Intent.ACTION_VIEW, uri).apply {
             if (packageName != null) setPackage(packageName)
             if (addNewTaskFlag) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }

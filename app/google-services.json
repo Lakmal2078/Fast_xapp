@@ -1,0 +1,87 @@
+{
+  "project_info": {
+    "project_number": "801352595696",
+    "project_id": "gen-lang-client-0872609348",
+    "storage_bucket": "gen-lang-client-0872609348.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:801352595696:android:b30d46d7a2f4e17b1fea35",
+        "android_client_info": {
+          "package_name": "com.aistudio.fastcash.lkapp"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "801352595696-21noflocvqe6qtb2rp8o7junjgqqmq7r.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.fastcash.lkapp",
+            "certificate_hash": "179b3f8d73e74f4c50e74047ec1d705644409929"
+          }
+        },
+        {
+          "client_id": "801352595696-7b3d0bdg4k78q515i848vc001rmd0aba.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.fastcash.lkapp",
+            "certificate_hash": "fcf4c48746a4edc1e20728a0cd3aa5b2c6ed5701"
+          }
+        },
+        {
+          "client_id": "801352595696-9msp1ku8f61b44ku1je9p82164ve3cju.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.fastcash.lkapp",
+            "certificate_hash": "ebae16655aafe7fd0171dd09638e0cdc82b2a0d2"
+          }
+        },
+        {
+          "client_id": "801352595696-dqfh2m8kv784omsk0qqruo3etuo41as3.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.fastcash.lkapp",
+            "certificate_hash": "8dc9c11f281b7eac3268bc290a6745aa17ca2ecb"
+          }
+        },
+        {
+          "client_id": "801352595696-nnrm33h86hcic20mqs0pq2b4m75ppokj.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.fastcash.lkapp",
+            "certificate_hash": "123dba156950ff3c4278aec721564a86332045ac"
+          }
+        },
+        {
+          "client_id": "801352595696-plnl59b2cj71bg2fuh25o9m2sj9q1j4m.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.fastcash.lkapp",
+            "certificate_hash": "329326f01db273ff1b2d97c5ad01c8355619c3fd"
+          }
+        },
+        {
+          "client_id": "801352595696-ceq9svdcbds97785g7s7v7f2cpvsf112.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDlj57U4HCuUfvd56AybOly69sAasq6H1s"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "801352595696-ceq9svdcbds97785g7s7v7f2cpvsf112.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
