@@ -19,9 +19,12 @@ import com.example.fastcash.data.model.FirestoreTransaction
 import com.example.fastcash.data.model.FirestoreUserProfile
 import com.example.fastcash.data.model.SavedBankPreset
 import com.example.fastcash.data.model.TransactionEntity
-import com.example.fastcash.data.model.TransactionStatus
+import com.example.fastcash.data.model.TransactionHistoryEntity
 import com.example.fastcash.data.model.TransactionHistoryPage
+import com.example.fastcash.data.model.TransactionStatus
+import com.example.fastcash.data.model.TransactionType
 import com.example.fastcash.data.repository.FirestoreFastCashRepository
+import com.example.fastcash.data.repository.TransactionHistoryRepository
 import com.example.fastcash.data.security.WithdrawalFailureMessage
 import com.example.fastcash.ui.components.DepositWhatsAppDetails
 import com.example.fastcash.ui.components.ProcessedSlip
@@ -70,7 +73,8 @@ class FastCashViewModel(
     private val repository: FirestoreFastCashRepository,
     val currentUserId: String,
     val currentUserName: String?,
-    private val isEmailVerified: Boolean
+    private val isEmailVerified: Boolean,
+    private val historyRepository: TransactionHistoryRepository? = null
 ) : ViewModel() {
 
     val syncError = MutableStateFlow<String?>(null)
@@ -160,6 +164,21 @@ class FastCashViewModel(
     val allTransactions: StateFlow<List<TransactionEntity>> = playerFirestoreTransactions
         .map { list -> list.map { it.toEntity() } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+    val localHistoryFilterType = MutableStateFlow<TransactionType?>(null)
+    val localHistorySearchQuery = MutableStateFlow("")
+
+    val localTransactionHistory: StateFlow<List<TransactionHistoryEntity>> =
+        combine(localHistoryFilterType, localHistorySearchQuery) { type, query -> type to query }
+            .flatMapLatest { (type, query) ->
+                historyRepository?.observeFilteredHistory(currentUserId, type, query)
+                    ?: flowOf(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+    fun setLocalHistoryFilterType(type: TransactionType?) {
+        localHistoryFilterType.value = type
+    }
 
     val adminQueuePage = MutableStateFlow<AdminQueuePage?>(null)
     val adminQueueLoading = MutableStateFlow(false)
@@ -430,6 +449,17 @@ class FastCashViewModel(
                 if (accounts.isNotEmpty() && (selectedAgentAccount.value == null || selectedAgentAccount.value !in accounts)) {
                     selectedAgentAccount.value = accounts.first()
                     depositPaymentMethod.value = accounts.first().method
+                }
+            }
+        }
+        if (historyRepository != null) {
+            viewModelScope.launch {
+                playerFirestoreTransactions.collect { list ->
+                    if (list.isNotEmpty()) {
+                        runCatching {
+                            historyRepository.cacheFirestoreTransactions(currentUserId, list)
+                        }
+                    }
                 }
             }
         }

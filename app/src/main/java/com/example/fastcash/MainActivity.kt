@@ -33,8 +33,10 @@ import androidx.credentials.CredentialManager
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.fastcash.data.local.AppDatabase
 import com.example.fastcash.data.model.FirestoreNotification
 import com.example.fastcash.data.repository.FirestoreFastCashRepository
+import com.example.fastcash.data.repository.TransactionHistoryRepository
 import com.example.fastcash.ui.components.FastCashTopBar
 import com.example.fastcash.ui.components.GoogleAuthHelper
 import com.example.fastcash.ui.screens.*
@@ -147,11 +149,14 @@ fun AppContent() {
                         val databaseId = appContext.getString(R.string.firestore_database_id)
                         val db = configuredFirestore(databaseId)
                         val repository = FirestoreFastCashRepository(db, appContext)
+                        val localDb = AppDatabase.open(appContext, user.uid)
+                        val historyRepository = TransactionHistoryRepository(localDb.transactionHistoryDao())
                         FastCashViewModel(
                             repository = repository,
                             currentUserId = user.uid,
                             currentUserName = user.displayName,
-                            isEmailVerified = user.isEmailVerified
+                            isEmailVerified = user.isEmailVerified,
+                            historyRepository = historyRepository
                         )
                     }
                 }

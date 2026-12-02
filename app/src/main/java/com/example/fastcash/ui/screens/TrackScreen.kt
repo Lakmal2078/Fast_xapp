@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.sp
 import com.example.fastcash.R
 import com.example.fastcash.BuildConfig
 import com.example.fastcash.data.model.TransactionStatus
+import com.example.fastcash.ui.components.LocalHistoryFilterHeader
+import com.example.fastcash.ui.components.LocalHistoryItemCard
 import com.example.fastcash.ui.components.SlipImageHelper
 import com.example.fastcash.ui.components.StatusPill
 import com.example.fastcash.ui.components.TimelineView
@@ -47,6 +49,9 @@ fun TrackScreen(
     val trackedResult by viewModel.trackedResult.collectAsState()
     val isSearched by viewModel.isTrackSearched.collectAsState()
     val allTransactions by viewModel.playerFirestoreTransactions.collectAsState()
+    val localHistory by viewModel.localTransactionHistory.collectAsState()
+    val localFilterType by viewModel.localHistoryFilterType.collectAsState()
+    val localSearchQuery by viewModel.localHistorySearchQuery.collectAsState()
     val historyWindow by viewModel.playerWindowSize.collectAsState()
     val historyPage by viewModel.historyPage.collectAsState()
     val historyLoading by viewModel.historyLoading.collectAsState()
@@ -498,6 +503,26 @@ fun TrackScreen(
                         StatusPill(status = tx.parsedStatus)
                     }
                 }
+            }
+        }
+
+        if (localHistory.isNotEmpty() || localFilterType != null || localSearchQuery.isNotBlank()) {
+            item {
+                Spacer(modifier = Modifier.height(8.dp))
+                LocalHistoryFilterHeader(
+                    language = language,
+                    selectedType = localFilterType,
+                    searchQuery = localSearchQuery,
+                    recordCount = localHistory.size,
+                    onSelectType = { viewModel.setLocalHistoryFilterType(it) },
+                    onQueryChange = { viewModel.localHistorySearchQuery.value = it }
+                )
+            }
+            items(localHistory, key = { "local_${it.reference}" }) { record ->
+                LocalHistoryItemCard(
+                    record = record,
+                    onClick = { viewModel.trackTransaction(record.reference) }
+                )
             }
         }
     }
