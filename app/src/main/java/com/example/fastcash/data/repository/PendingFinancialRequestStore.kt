@@ -8,6 +8,7 @@ import org.json.JSONArray
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.security.KeyStore
+import java.security.MessageDigest
 import javax.crypto.KeyGenerator
 import javax.crypto.Mac
 import javax.crypto.SecretKey
@@ -24,23 +25,44 @@ internal class PendingFinancialRequestStore(context: Context, databaseId: String
 
     private fun key(uid: String, type: String) = "$scope:$uid:$type"
 
-    private fun fingerprint(fields: List<Any?>): String {
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    private fun hmacWithKeyStore(digestBytes: ByteArray): String {
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val alias = "fastcash_pending_request_hmac_v1"
-        val secret = (keyStore.getKey(alias, null) as? SecretKey) ?: run {
+        fun generateFreshKey(): SecretKey {
             if (prefs.all.isNotEmpty()) {
                 prefs.edit().clear().commit()
             }
-            KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, "AndroidKeyStore").apply {
-                init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
-                    .setDigests(KeyProperties.DIGEST_SHA256).build())
+            return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, "AndroidKeyStore").apply {
+                init(
+                    KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
+                        .setDigests(KeyProperties.DIGEST_SHA256)
+                        .build()
+                )
             }.generateKey()
         }
-        val bytes = JSONArray(fields).toString().toByteArray(Charsets.UTF_8)
+
+        val existing = runCatching { keyStore.getKey(alias, null) as? SecretKey }.getOrNull()
+        val secret = existing ?: generateFreshKey()
         return try {
-            Mac.getInstance("HmacSHA256").apply { init(secret) }.doFinal(bytes)
-                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
-        } finally { bytes.fill(0) }
+            Mac.getInstance("HmacSHA256").apply { init(secret) }.doFinal(digestBytes).toHex()
+        } catch (_: Exception) {
+            runCatching { keyStore.deleteEntry(alias) }
+            val regenerated = generateFreshKey()
+            Mac.getInstance("HmacSHA256").apply { init(regenerated) }.doFinal(digestBytes).toHex()
+        }
+    }
+
+    private fun fingerprint(fields: List<Any?>): String {
+        val bytes = JSONArray(fields).toString().toByteArray(Charsets.UTF_8)
+        val digestBytes = try {
+            MessageDigest.getInstance("SHA-256").digest(bytes)
+        } finally {
+            bytes.fill(0)
+        }
+        return runCatching { hmacWithKeyStore(digestBytes) }
+            .getOrElse { "sha256:" + digestBytes.toHex() }
     }
 
     fun peek(uid: String, type: String): Request? = synchronized(lock) {

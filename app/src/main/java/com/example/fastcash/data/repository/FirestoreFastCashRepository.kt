@@ -77,14 +77,22 @@ class FirestoreFastCashRepository(
         }.isSuccess
 
     private suspend fun previouslySubmitted(uid: String, reference: String, documentId: String): Boolean {
-        val matches = db.collection("transactions")
-            .whereEqualTo("userId", uid)
-            .whereEqualTo("reference", reference)
-            .limit(2).get(Source.SERVER).await()
+        val matches = try {
+            db.collection("transactions")
+                .whereEqualTo("userId", uid)
+                .whereEqualTo("reference", reference)
+                .limit(2).get(Source.SERVER).await().documents
+        } catch (e: FirebaseFirestoreException) {
+            if (e.code != FirebaseFirestoreException.Code.FAILED_PRECONDITION) throw e
+            db.collection("transactions")
+                .whereEqualTo("userId", uid)
+                .get(Source.SERVER).await().documents
+                .filter { it.getString("reference") == reference }
+        }
         check(auth.currentUser?.uid == uid) { "Session changed" }
-        check(matches.size() <= 1) { "Ambiguous transaction reference" }
-        if (matches.isEmpty) return false
-        check(matches.documents.single().id == documentId) { "Transaction reference conflict" }
+        check(matches.size <= 1) { "Ambiguous transaction reference" }
+        if (matches.isEmpty()) return false
+        check(matches.single().id == documentId) { "Transaction reference conflict" }
         return true
     }
 
@@ -410,7 +418,16 @@ class FirestoreFastCashRepository(
             val txDoc = db.collection("transactions").document(request.id)
             docPath = txDoc.path
 
-            val objectMode = BuildConfig.RECEIPT_STORAGE_MODE == "object_storage"
+            val objectMode = when {
+                BuildConfig.BUILD_TYPE == "stagingTransaction" -> true
+                BuildConfig.RECEIPT_STORAGE_MODE == "object_storage" -> {
+                    docPath = "receipt_policy/active"
+                    val policy = db.collection("receipt_policy").document("active").get(Source.SERVER).await()
+                    docPath = txDoc.path
+                    policy.exists() && policy.getBoolean("enabled") == true
+                }
+                else -> false
+            }
             val receipt = if (objectMode) {
                 val jpeg = Base64.getDecoder().decode(cleanSlip)
                 try {

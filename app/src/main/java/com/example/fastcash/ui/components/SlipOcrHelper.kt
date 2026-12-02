@@ -168,7 +168,8 @@ object SlipOcrHelper {
             lowerText = normalizedLower,
             digitsOnly = digitsOnly,
             agentAccounts = agentAccounts,
-            isBankTransfer = isBankTransfer
+            isBankTransfer = isBankTransfer,
+            recipientBank = recipientBank
         )
 
         val matchedMethod = when {
@@ -269,7 +270,8 @@ object SlipOcrHelper {
         lowerText: String,
         digitsOnly: String,
         agentAccounts: List<AgentDestinationAccount>,
-        isBankTransfer: Boolean
+        isBankTransfer: Boolean,
+        recipientBank: String? = null
     ): AgentDestinationAccount? {
         // 1. Exact account number match (most reliable)
         agentAccounts.firstOrNull { acc ->
@@ -283,11 +285,30 @@ object SlipOcrHelper {
             noLeadingZero.length >= 8 && digitsOnly.contains(noLeadingZero)
         }?.let { return it }
 
-        // 3. Bank / account holder keyword heuristics
-        val hasOtherBank = listOf(
+        val otherBanks = listOf(
             "seylan", "commercial", "hnb", "hatton", "ndb", "dfcc",
             "nsb", "ntb", "pan asia", "union bank", "amana", "cargills"
-        ).any { lowerText.contains(it) }
+        )
+
+        fun matchByBankText(text: String): AgentDestinationAccount? = when {
+            text.contains("people") ->
+                agentAccounts.firstOrNull { it.id == "pb_walasmulla" }
+            text.contains("sampath") ->
+                agentAccounts.firstOrNull { it.id == "sampath_neluwa" }
+            text.contains("bank of ceylon") || Regex("""\bboc\b""").containsMatchIn(text) ->
+                agentAccounts.firstOrNull { it.id == "boc_head_office" }
+            else -> null
+        }
+
+        // 3. Explicit Beneficiary / To bank takes priority over Sender's bank
+        val lowerRecipientBank = recipientBank?.lowercase().orEmpty()
+        if (lowerRecipientBank.isNotBlank()) {
+            matchByBankText(lowerRecipientBank)?.let { return it }
+            if (otherBanks.any { lowerRecipientBank.contains(it) }) return null
+        }
+
+        // 4. Fallback bank / account holder keyword heuristics
+        val hasOtherBank = otherBanks.any { lowerText.contains(it) }
 
         return when {
             lowerText.contains("people") || (lowerText.contains("walasmulla") && lowerText.contains("lakmal")) ->

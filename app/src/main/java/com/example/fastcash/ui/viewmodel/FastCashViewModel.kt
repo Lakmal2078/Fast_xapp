@@ -596,19 +596,30 @@ class FastCashViewModel(
                 },
                 onFailure = { e ->
                     val code = unwrapFirestoreError(e)?.code
+                    val isIo = generateSequence(e) { it.cause }.any { it is java.io.IOException }
+                    val detailCode = code?.name ?: e::class.java.simpleName
+                    Log.e(TAG, "Deposit submission failed ($detailCode)", e)
+                    val si = selectedLanguage.value == "si"
                     depositError.value = when {
                         e is PaymentDetailsUnconfirmedException ->
                             paymentDetailsUnconfirmedMessage(selectedLanguage.value)
+                        code == FirebaseFirestoreException.Code.UNAUTHENTICATED ->
+                            if (si) "පිවිසුම කල් ඉකුත් වී ඇත. කරුණාකර නැවත Google ගිණුමෙන් පිවිසෙන්න."
+                            else "Session expired. Please sign in again and retry."
                         code == FirebaseFirestoreException.Code.PERMISSION_DENIED ->
-                            if (selectedLanguage.value == "si") "අවසර දෝෂයකි. කරුණාකර නැවත පිවිස උත්සාහ කරන්න."
+                            if (si) "අවසර දෝෂයකි. කරුණාකර නැවත පිවිස උත්සාහ කරන්න."
                             else "Permission denied. Please sign in again and retry."
-                        code == FirebaseFirestoreException.Code.UNAVAILABLE ||
-                            code == FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ->
-                            if (selectedLanguage.value == "si") "අන්තර්ජාල සම්බන්ධතාව පරීක්ෂා කර නැවත උත්සාහ කරන්න."
+                        isIo || code == FirebaseFirestoreException.Code.UNAVAILABLE ||
+                            code == FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ||
+                            code == FirebaseFirestoreException.Code.ABORTED ->
+                            if (si) "අන්තර්ජාල සම්බන්ධතාව පරීක්ෂා කර නැවත උත්සාහ කරන්න."
                             else "Network error. Check your connection and retry."
-                        selectedLanguage.value == "si" ->
-                            "තැන්පතු ඉල්ලීම යැවීමට නොහැකි විය. විස්තර පරීක්ෂා කර නැවත උත්සාහ කරන්න."
-                        else -> "Failed to submit deposit request. Check details and retry."
+                        code == FirebaseFirestoreException.Code.INVALID_ARGUMENT || e is IllegalArgumentException ->
+                            if (si) "මුදල, ක්‍රීඩක අංකය හෝ ස්ලිප් ෆොටෝ එක පරීක්ෂා කර නැවත උත්සාහ කරන්න."
+                            else "Check amount, player ID, or slip image and retry."
+                        si ->
+                            "තැන්පතු ඉල්ලීම යැවීමට නොහැකි විය. නැවත උත්සාහ කරන්න ($detailCode)."
+                        else -> "Failed to submit deposit request ($detailCode). Retry or contact support."
                     }
                 }
             )

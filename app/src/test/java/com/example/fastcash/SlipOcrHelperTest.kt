@@ -97,6 +97,31 @@ class SlipOcrHelperTest {
     }
 
     @Test
+    fun prioritizesBeneficiaryBankOverSenderBank() {
+        val sampleText = """
+            Sender A/C Details
+            Account Number: **3487
+            Sender's Name: TEST SENDER
+            Sender's Bank: Bank of Ceylon
+            Beneficiary A/C Details
+            Account No: 999999999999999
+            Beneficiary Name: Test Agent
+            Beneficiary Bank: People's Bank
+            Amount: LKR 37,000.00
+        """.trimIndent()
+
+        val result = SlipOcrHelper.parseOcrText(
+            rawText = sampleText,
+            agentAccounts = SyntheticAgentAccounts.accounts,
+            minAmount = 1000L,
+            maxAmount = 500000L
+        )
+
+        assertEquals(37000L, result.detectedAmount)
+        assertEquals("pb_walasmulla", result.detectedAccount?.id)
+    }
+
+    @Test
     fun ignoresOutOfRangeAmountsAndEmptyText() {
         val result = SlipOcrHelper.parseOcrText(
             rawText = "Unclear photo\nBalance LKR 250.00",
