@@ -351,20 +351,8 @@ service cloud.firestore {
 
     match /admins/{adminUid} {
       allow get: if isSignedIn() && isValidId(adminUid) && request.auth.uid == adminUid;
-      allow create: if isSignedIn() &&
-                       isValidId(adminUid) &&
-                       request.auth.uid == adminUid &&
-                       request.auth.token.email_verified == true &&
-                       'email' in request.auth.token &&
-                       request.auth.token.email is string &&
-                       request.auth.token.email.lower() == 'lakmalsujith25@gmail.com' &&
-                       incoming().keys().hasAll(['role', 'email', 'createdAt']) &&
-                       incoming().keys().hasOnly(['role', 'email', 'createdAt']) &&
-                       incoming().role == 'admin' &&
-                       incoming().email is string &&
-                       incoming().email.lower() == 'lakmalsujith25@gmail.com' &&
-                       incoming().createdAt == request.time;
-      allow list, update, delete: if false;
+      // Admin membership is managed by trusted IAM credentials.
+      allow list, create, update, delete: if false;
     }
   }
 }

@@ -1,4 +1,4 @@
-"""Private staging service handlers. Deploy behind authenticated ingress."""
+"""Staging service handlers for IAM-authenticated Cloud Run."""
 import io
 import json
 import os
@@ -6,6 +6,7 @@ import re
 import socket
 import struct
 import urllib.request
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MAX_BYTES = 255_000
@@ -77,9 +78,26 @@ def normalize_jpeg(data):
     raise ValueError("Prepared receipt is too large")
 
 
-def make_handler(mode, socket_path=None):
+def verify_broker_invoker(token, audience, invoker_email):
+    from google.auth.exceptions import GoogleAuthError
+    from google.auth.transport.requests import Request
+    from google.oauth2.id_token import verify_oauth2_token
+
+    try:
+        claims = verify_oauth2_token(token, partial(Request(), timeout=3), audience)
+    except (GoogleAuthError, ValueError):
+        return False
+    return claims.get("email_verified") is True and claims.get("email") == invoker_email
+
+
+def make_handler(mode, socket_path=None, *, broker_audience=None, broker_invoker_email=None):
     if mode not in {"broker", "processor"}:
         raise ValueError("Invalid service mode")
+    if mode == "broker" and (
+        not re.fullmatch(r"https://[a-z0-9-]+\.run\.app", broker_audience or "")
+        or not re.fullmatch(r"[a-z0-9-]+@[a-z0-9-]+\.iam\.gserviceaccount\.com", broker_invoker_email or "")
+    ):
+        raise ValueError("Broker identity configuration is required")
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_args):
@@ -97,6 +115,14 @@ def make_handler(mode, socket_path=None):
             self.connection.settimeout(5)
             try:
                 if mode == "broker" and self.path == "/firestore-token":
+                    authorization = self.headers.get_all("Authorization", [])
+                    if len(authorization) != 1 or len(authorization[0]) > 8199:
+                        self.respond(401)
+                        return
+                    bearer = re.fullmatch(r"Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)", authorization[0])
+                    if not bearer or not verify_broker_invoker(bearer[1], broker_audience, broker_invoker_email):
+                        self.respond(401)
+                        return
                     if self.headers.get("Transfer-Encoding") or self.headers.get("Content-Length", "0") != "0":
                         self.respond(400)
                         return
@@ -123,5 +149,9 @@ def make_handler(mode, socket_path=None):
 
 
 if __name__ == "__main__":
-    handler = make_handler(os.environ["SERVICE_MODE"], os.getenv("CLAMD_SOCKET"))
+    handler = make_handler(
+        os.environ["SERVICE_MODE"], os.getenv("CLAMD_SOCKET"),
+        broker_audience=os.getenv("BROKER_AUDIENCE"),
+        broker_invoker_email=os.getenv("BROKER_INVOKER_EMAIL"),
+    )
     ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "8080"))), handler).serve_forever()

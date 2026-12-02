@@ -1,7 +1,7 @@
 // Separate staging-only entrypoint. Never import or mount the legacy customer API.
 // This is application authorization, NOT proof of private network ingress.
 import { Hono } from 'hono';
-import { firebaseBearer, firestoreFields, receiptApi, type ReceiptBindings } from './private-receipts';
+import { firestoreFields, receiptApi, verifyReceiptBearer, type ReceiptBindings, type ReceiptEnv } from './private-receipts';
 import { createD1RateLimiter, type DistributedRateLimiter } from './distributed-rate-limiter';
 
 export interface StagingReceiptBindings extends ReceiptBindings {
@@ -10,7 +10,6 @@ export interface StagingReceiptBindings extends ReceiptBindings {
   AI?: unknown;
   KV?: unknown;
 }
-const uidPattern = /^[A-Za-z0-9_-]{1,128}$/;
 const receiptPath = /^\/api\/private-receipts\/[A-Za-z0-9_-]{1,128}\/[A-Za-z0-9_-]{1,128}$/;
 
 export interface StagingReceiptWorkerOptions {
@@ -28,7 +27,7 @@ const DEFAULT_MAX_REQUESTS = 60;
 export function createStagingReceiptWorker(project: string, options: StagingReceiptWorkerOptions = {}) {
   const budget = options.maxRequestsPerMinute ?? DEFAULT_MAX_REQUESTS;
 
-  const app = new Hono<{Bindings:StagingReceiptBindings}>();
+  const app = new Hono<ReceiptEnv<StagingReceiptBindings>>();
   app.onError((_error,c)=>c.json({error:'Unavailable'},503));
   app.use('*',async(c,next)=>{
     c.header('Cache-Control','private, no-store');
@@ -54,15 +53,14 @@ export function createStagingReceiptWorker(project: string, options: StagingRece
       c.header('Retry-After', '60');
       return c.json({error:'Rate limit exceeded'},429);
     }
-    const token=firebaseBearer(c.req.header('Authorization'),project);
-    if (!token) return c.json({error:'Access denied'},401);
+    const identity = await verifyReceiptBearer(c.req.header('Authorization'), project);
+    if (!identity) return c.json({error:'Access denied'},401);
     try {
-      const uid=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).sub;
-      if (typeof uid!=='string' || !uidPattern.test(uid)) return c.json({error:'Access denied'},403);
-      // Signed token and current staging allowlist verified by Firestore self-read.
       // All approved testers, including admins, must have a synthetic user profile.
+      const {token, uid} = identity;
       const profile=await firestoreFields(env,token,'users/'+uid);
       if (profile?.userId?.stringValue!==uid) return c.json({error:'Access denied'},403);
+      c.set('receiptIdentity', identity);
       // receiptApi independently checks the uploader grant or transaction ACL.
       await next();
     } catch { return c.json({error:'Unavailable'},503); }

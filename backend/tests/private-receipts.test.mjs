@@ -4,15 +4,15 @@ import { buildSync } from 'esbuild';
 import { DatabaseSync } from 'node:sqlite';
 import {createHash} from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createTestFirebaseSigner, FIREBASE_JWKS_URL, validClaims } from './fixtures/firebase-test-tokens.mjs';
 const built = buildSync({entryPoints:['src/private-receipts.ts'],bundle:true,write:false,platform:'neutral',format:'esm'}).outputFiles[0].text;
 const {receiptApi}=await import('data:text/javascript;base64,'+Buffer.from(built).toString('base64'));
 
 
 const project = 'demo-fastcash-receipts';
-const tokenFor = uid => {
-  const payload = Buffer.from(JSON.stringify({aud:project,iss:'https://securetoken.google.com/'+project,sub:uid})).toString('base64url');
-  return 'Bearer e30.'+payload+'.SYNTHETIC';
-};
+const signer = createTestFirebaseSigner();
+const testNow = 1_800_000_000_000;
+const tokenFor = uid => 'Bearer '+signer.sign(validClaims(project,uid,testNow));
 const owner = 'TEST_OWNER', other = 'TEST_OTHER', admin = 'TEST_ADMIN', tx = 'TEST_TX';
 const path = '/'+owner+'/'+tx;
 const key = 'receipts/'+owner+'/'+tx+'/slip.jpg';
@@ -20,7 +20,7 @@ const jpeg = Buffer.from(readFileSync('tests/fixtures/synthetic-red.b64','utf8')
 const otherJpeg = Buffer.from(readFileSync('tests/fixtures/synthetic-blue.b64','utf8'),'base64');
 
 test('private receipts: fail closed, bounded upload, immutable object and authorized read', async t => {
-  t.mock.method(Date, 'now', () => 1_800_000_000_000);
+  t.mock.method(Date, 'now', () => testNow);
   const objects = new Map();
   let allowRead = false, allowUpload = true, revokeOnRead = false;
   const bucket = {
@@ -46,7 +46,10 @@ test('private receipts: fail closed, bounded upload, immutable object and author
     scan:async()=> 'CLEAN',decodeAndReencode:async()=> Uint8Array.from(otherJpeg)
   },FIRESTORE_TOKEN_BROKER:{fetch:async()=>Response.json({access_token:'TEST_SERVICE_TOKEN'})},DB:db,RECEIPTS_ENABLED:'true',RECEIPTS:bucket,FIREBASE_PROJECT_ID:project,FIRESTORE_DATABASE_ID:'test_named'};
   const originalFetch = globalThis.fetch;
+  let firestoreCalls = 0;
   globalThis.fetch = async (url,opts) => {
+    if (url === FIREBASE_JWKS_URL) return Response.json(signer.jwks());
+    firestoreCalls++;
     assert.match(url,/^https:\/\/firestore\.googleapis\.com\/v1\/projects\/demo-fastcash-receipts\/databases\/test_named\/documents\//);
     const auth = opts.headers.Authorization;
     if (url.includes('/receipt_attestations/') && opts.method === 'PATCH') {
@@ -79,6 +82,13 @@ test('private receipts: fail closed, bounded upload, immutable object and author
     const get = auth => receiptApi.request(path,{headers:{Authorization:auth}},env);
     assert.equal((await put(tokenFor(owner),jpeg,'image/jpeg',{})).status,503);
     assert.equal((await put('')).status,401);
+    const invalidSignature = 'Bearer '+createTestFirebaseSigner(signer.kid).sign(validClaims(project,owner,testNow));
+    const expired = 'Bearer '+signer.sign(validClaims(project,owner,testNow-3_601_000));
+    for (const invalid of [invalidSignature, expired]) {
+      assert.equal((await put(invalid)).status,401);
+      assert.equal((await get(invalid)).status,401);
+    }
+    assert.equal(firestoreCalls,0);
     assert.equal((await put(tokenFor(owner),jpeg,'image/jpeg',{...env,DB:undefined})).status,503);
     assert.equal((await put(tokenFor(owner),jpeg,'image/jpeg',{...env,RECEIPT_PROCESSOR:undefined})).status,503);
     assert.equal((await put(tokenFor(owner),jpeg,'image/jpeg',{...env,RECEIPT_PROCESSOR:{

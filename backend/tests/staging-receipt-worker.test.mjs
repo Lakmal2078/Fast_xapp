@@ -3,14 +3,18 @@ import assert from 'node:assert/strict';
 import {buildSync} from 'esbuild';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
+import { createTestFirebaseSigner, FIREBASE_JWKS_URL, validClaims } from './fixtures/firebase-test-tokens.mjs';
 const built=buildSync({entryPoints:['src/staging-receipt-worker.ts'],bundle:true,write:false,platform:'neutral',format:'esm'}).outputFiles[0].text;
 const {createMemoryRateLimiter}=await import('../src/distributed-rate-limiter.ts');
 const {default:liveCandidate,createStagingReceiptWorker}=await import('data:text/javascript;base64,'+Buffer.from(built).toString('base64'));
 const project='demo-phase12-receipt', owner='TEST_OWNER', other='TEST_OTHER',admin='TEST_ADMIN';
 const path='/api/private-receipts/'+owner+'/TEST_TX';
-const token=(uid,p=project)=>'Bearer e30.'+Buffer.from(JSON.stringify({aud:p,iss:'https://securetoken.google.com/'+p,sub:uid})).toString('base64url')+'.SYNTHETIC';
+const signer = createTestFirebaseSigner();
+const testNow = 1_800_000_000_000;
+const token = (uid,p=project) => 'Bearer '+signer.sign(validClaims(p,uid,testNow));
 const jpeg=Buffer.from(readFileSync('tests/fixtures/synthetic-red.b64','utf8'),'base64');
 test('isolated staging entrypoint denies legacy routes, wrong project, disabled flags and missing current tester authorization',async t=>{
+  t.mock.method(Date, 'now', () => testNow);
   const app=createStagingReceiptWorker(project,{rateLimiter:createMemoryRateLimiter()});
   const sqlite=new DatabaseSync(':memory:');
   try {
@@ -22,6 +26,7 @@ test('isolated staging entrypoint denies legacy routes, wrong project, disabled 
     const active=new Set([owner,other,admin]);
     const root='https://firestore.googleapis.com/v1/projects/'+project+'/databases/(default)/documents/';
     t.mock.method(globalThis,'fetch',async(url,opts)=>{
+      if (url === FIREBASE_JWKS_URL) return Response.json(signer.jwks());
       fetchCalls++;assert.ok(url.startsWith(root));
       if(firestoreUnavailable)throw new Error("Synthetic network failure");
       if(url.includes('/receipt_attestations/') && opts.method==='PATCH'){
@@ -45,7 +50,8 @@ test('isolated staging entrypoint denies legacy routes, wrong project, disabled 
     for(const p of ['/','/api/status','/api/session','/api/deposits','/api/withdrawals','/api/settings','/api/agent-accounts','/api/provisioning/redeem',path+'?x=1',path+'/',path.replace('TEST_TX','%54EST_TX')])
       assert.equal((await call(p)).status,404);
     assert.equal((await call(path,token(owner),env,'POST')).status,404);
-    for(const auth of ['', 'Bearer '+'a'.repeat(64),token(owner,'demo-foreign')])
+    const invalidSignature = 'Bearer '+createTestFirebaseSigner(signer.kid).sign(validClaims(project,owner,testNow));
+    for(const auth of ['', 'Bearer '+'a'.repeat(64),token(owner,'demo-foreign'),invalidSignature])
       assert.equal((await call(path,auth)).status,401);
     assert.deepEqual([dbCalls,bucketCalls,fetchCalls],[0,0,0]);
     assert.equal((await call(path,token('TEST_UNLISTED'))).status,403);

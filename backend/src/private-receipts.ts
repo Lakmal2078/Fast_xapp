@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { createGoogleJwksSource, verifyFirebaseIdToken } from './firebase-id-token';
 import { consumeReceiptUploadQuota } from './receipt-quota';
 import { preparePrivateReceipt, type ReceiptProcessor } from './receipt-preparation';
 import { isBoundedBaselineJpeg } from './jpeg-preflight';
@@ -22,14 +23,29 @@ type Fields = Record<string, { stringValue?: string; booleanValue?: boolean; int
 export function firebaseBearer(header: string | undefined, project: string): string | null {
   const match = /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(header ?? '');
   if (!match || match[1].length > 8192) return null;
-  // Claims are only a prefilter, not trusted authentication. Firestore validates the signature,
-  // expiry and authorization on every successful document read using the original ID token.
+  // Reject obviously wrong-project tokens before signature verification.
   try {
     const raw = match[1].split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
     const claims = JSON.parse(atob(raw));
     return claims.aud === project && claims.iss === 'https://securetoken.google.com/' + project
       ? match[1] : null;
   } catch { return null; }
+}
+
+type ReceiptIdentity = { token: string; uid: string };
+
+export type ReceiptEnv<T extends ReceiptBindings = ReceiptBindings> = {
+  Bindings: T;
+  Variables: { receiptIdentity?: ReceiptIdentity };
+};
+
+const receiptJwks = createGoogleJwksSource();
+
+export async function verifyReceiptBearer(header: string | undefined, projectId: string): Promise<ReceiptIdentity | null> {
+  const token = firebaseBearer(header, projectId);
+  if (!token) return null;
+  const identity = await verifyFirebaseIdToken(token, {projectId, jwks:receiptJwks});
+  return identity ? {token, uid:identity.uid} : null;
 }
 
 export async function firestoreFields(env: ReceiptBindings, token: string, path: string): Promise<Fields | null> {
@@ -69,7 +85,7 @@ async function boundedBody(body: ReadableStream<Uint8Array> | null): Promise<Uin
   return bytes;
 }
 
-export const receiptApi = new Hono<{Bindings: ReceiptBindings}>();
+export const receiptApi = new Hono<ReceiptEnv>();
 receiptApi.onError((_error,c) => c.json({error:'Service unavailable'},503));
 receiptApi.use('*', async (c,next) => {
   c.header('Cache-Control','private, no-store');
@@ -82,8 +98,11 @@ receiptApi.use('*', async (c,next) => {
 receiptApi.put('/:uid/:tx', async c => {
   const {uid,tx} = c.req.param();
   if (!id.test(uid) || !id.test(tx)) return c.json({error:'Invalid reference'},400);
-  const token = firebaseBearer(c.req.header('Authorization'),c.env.FIREBASE_PROJECT_ID!);
-  if (!token) return c.json({error:'Sign in required'},401);
+  const identity = c.get('receiptIdentity') ??
+    await verifyReceiptBearer(c.req.header('Authorization'),c.env.FIREBASE_PROJECT_ID!);
+  if (!identity) return c.json({error:'Sign in required'},401);
+  const {token} = identity;
+  if (identity.uid !== uid) return c.json({error:'Access denied'},403);
   // Owner-only Firestore rule and a server-provisioned uploader grant.
   const grant = await firestoreFields(c.env,token,'receipt_uploaders/'+uid);
   if (grant?.enabled?.booleanValue !== true) return c.json({error:'Access denied'},403);
@@ -127,8 +146,10 @@ receiptApi.put('/:uid/:tx', async c => {
 receiptApi.get('/:uid/:tx', async c => {
   const {uid,tx} = c.req.param();
   if (!id.test(uid) || !id.test(tx)) return c.json({error:'Invalid reference'},400);
-  const token = firebaseBearer(c.req.header('Authorization'),c.env.FIREBASE_PROJECT_ID!);
-  if (!token) return c.json({error:'Sign in required'},401);
+  const identity = c.get('receiptIdentity') ??
+    await verifyReceiptBearer(c.req.header('Authorization'),c.env.FIREBASE_PROJECT_ID!);
+  if (!identity) return c.json({error:'Sign in required'},401);
+  const {token} = identity;
   // Firestore evaluates current transaction owner or UID-based admin membership.
   const fields = await firestoreFields(c.env,token,'transactions/'+tx);
   const storagePath = 'receipts/'+uid+'/'+tx+'/slip.jpg';

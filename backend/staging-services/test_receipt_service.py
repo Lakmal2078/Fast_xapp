@@ -1,12 +1,15 @@
 import io
 import json
 import unittest
+from http.client import HTTPConnection
+from http.server import ThreadingHTTPServer
+from threading import Thread
 from pathlib import Path
 from base64 import b64decode
 from unittest.mock import patch
 
 from PIL import Image
-from receipt_service import firestore_token, normalize_jpeg, scan_jpeg
+from receipt_service import firestore_token, make_handler, normalize_jpeg, scan_jpeg, verify_broker_invoker
 
 
 class ReceiptServiceTest(unittest.TestCase):
@@ -23,6 +26,58 @@ class ReceiptServiceTest(unittest.TestCase):
     def test_invalid_jpeg_is_rejected(self):
         with self.assertRaises(OSError):
             normalize_jpeg(b"not a jpeg")
+
+    def test_broker_denies_requests_before_reading_metadata(self):
+        audience = "https://synthetic-broker.run.app"
+        invoker = "synthetic-invoker@demo-project.iam.gserviceaccount.com"
+        with self.assertRaises(ValueError):
+            make_handler("broker")
+        handler = make_handler("broker", broker_audience=audience, broker_invoker_email=invoker)
+        with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                def call(authorization=None):
+                    connection = HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+                    try:
+                        headers = {"Authorization": authorization} if authorization else {}
+                        connection.request("POST", "/firestore-token", headers=headers)
+                        with connection.getresponse() as response:
+                            return response.status, response.read()
+                    finally:
+                        connection.close()
+
+                with (patch("receipt_service.verify_broker_invoker", return_value=False) as verify,
+                      patch("receipt_service.firestore_token", return_value={"access_token": "synthetic"}) as token):
+                    self.assertEqual(call()[0], 401)
+                    self.assertEqual(call("Bearer malformed")[0], 401)
+                    verify.assert_not_called()
+                    self.assertEqual(call("Bearer header.payload.signature")[0], 401)
+                    verify.assert_called_once_with("header.payload.signature", audience, invoker)
+                    token.assert_not_called()
+                    verify.return_value = True
+                    status, body = call("Bearer header.payload.signature")
+                    self.assertEqual(status, 200)
+                    self.assertEqual(json.loads(body), {"access_token": "synthetic"})
+                    token.assert_called_once_with()
+            finally:
+                server.shutdown()
+                thread.join()
+
+    def test_broker_requires_verified_invoker_email(self):
+        audience = "https://synthetic-broker.run.app"
+        invoker = "synthetic-invoker@demo-project.iam.gserviceaccount.com"
+        with patch("google.oauth2.id_token.verify_oauth2_token") as verify:
+            for claims, allowed in (
+                ({"email": invoker, "email_verified": True}, True),
+                ({"email": invoker, "email_verified": False}, False),
+                ({"email": "another@example.invalid", "email_verified": True}, False),
+            ):
+                verify.return_value = claims
+                self.assertEqual(verify_broker_invoker("synthetic", audience, invoker), allowed)
+            self.assertEqual(verify.call_args.args[2], audience)
+            verify.side_effect = ValueError("invalid signature or claims")
+            self.assertFalse(verify_broker_invoker("synthetic", audience, invoker))
 
     def test_broker_validates_metadata_and_token_lifetime(self):
         with patch("receipt_service.urllib.request.urlopen") as urlopen:

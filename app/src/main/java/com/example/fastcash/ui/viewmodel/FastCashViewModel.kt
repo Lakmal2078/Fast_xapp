@@ -604,7 +604,7 @@ class FastCashViewModel(
                     val code = unwrapFirestoreError(e)?.code
                     val isIo = generateSequence(e) { it.cause }.any { it is java.io.IOException }
                     val detailCode = code?.name ?: e::class.java.simpleName
-                    Log.e(TAG, "Deposit submission failed ($detailCode)", e)
+                    Log.e(TAG, "Deposit submission failed ($detailCode)")
                     val si = selectedLanguage.value == "si"
                     depositError.value = when {
                         e is PaymentDetailsUnconfirmedException ->

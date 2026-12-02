@@ -53,6 +53,11 @@ def stage_rules(source):
         source=source.replace(old,new)
     marker="    match /admins/{adminUid} {"
     require(source.count(marker)==1)
+    admin_rules = source.split(marker, 1)[1].split("\n    }", 1)[0]
+    require(re.fullmatch(
+        r"\s*allow get:[^\n]+\n\s*//[^\n]+\n\s*allow list, create, update, delete: if false;\s*",
+        admin_rules,
+    ) is not None)
     source=source.replace(marker, """    // Non-sensitive freeze flag only; writes are restricted to trusted IAM.
     match /staging_config/revocation {
       allow get: if isSignedIn() && resource.data.keys().hasOnly(['issuanceFrozen']) &&
@@ -61,11 +66,6 @@ def stage_rules(source):
     }
 
 """+marker)
-    admin_create_pattern = re.compile(
-        r"(match /admins/\{adminUid\} \{\s+allow get:[^\n]+\n)\s+allow create:[\s\S]*?(?=\n\s+allow list, update, delete: if false;)"
-    )
-    require(len(admin_create_pattern.findall(source))==1)
-    source=admin_create_pattern.sub(r"\1      allow create: if false;", source)
     return "// STAGING REVIEW ONLY: server-provisioned tester allowlist; no plaintext withdrawal or client completion.\n"+source
 
 def prepare(root, stage_cfg, prod_cfg, *, receipt_bucket=False):

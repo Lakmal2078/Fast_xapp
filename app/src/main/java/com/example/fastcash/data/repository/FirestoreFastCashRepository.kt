@@ -109,26 +109,6 @@ class FirestoreFastCashRepository(
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch" }
         emit(false)
-        val currentUser = auth.currentUser
-        if (currentUser != null &&
-            currentUser.uid == uid &&
-            currentUser.isEmailVerified &&
-            currentUser.email.equals(OWNER_ADMIN_EMAIL, ignoreCase = true)
-        ) {
-            runCatching {
-                val adminRef = db.collection("admins").document(uid)
-                val existing = adminRef.get(Source.SERVER).await()
-                if (!existing.exists()) {
-                    adminRef.set(
-                        mapOf(
-                            "role" to "admin",
-                            "email" to OWNER_ADMIN_EMAIL,
-                            "createdAt" to FieldValue.serverTimestamp()
-                        )
-                    ).await()
-                }
-            }
-        }
         emitAll(
             db.collection("admins").document(uid)
                 .snapshots(MetadataChanges.INCLUDE)
@@ -152,11 +132,8 @@ class FirestoreFastCashRepository(
             if (pending.matches(uid, type, fields)) {
                 return existing to previouslySubmitted(uid, existing.reference, existing.id)
             }
-            if (previouslySubmitted(uid, existing.reference, existing.id)) {
-                pending.acknowledge(uid, type, existing.reference)
-            } else {
-                pending.clear(uid, type)
-            }
+            previouslySubmitted(uid, existing.reference, existing.id)
+            pending.acknowledge(uid, type, existing.reference)
         }
         return pending.begin(uid, type, fields) to false
     }
@@ -392,6 +369,7 @@ class FirestoreFastCashRepository(
         slipImageBase64: String? = null
     ): Result<String> {
         var docPath = "transactions"
+        var discardPending: (() -> Unit)? = null
         return try {
             val user = auth.currentUser
                 ?: throw IllegalStateException("User must be signed in with Google before submitting.")
@@ -415,6 +393,7 @@ class FirestoreFastCashRepository(
                 pending.acknowledge(uid, "DEPOSIT", reference)
                 return Result.success(reference)
             }
+            discardPending = { pending.acknowledge(uid, "DEPOSIT", reference) }
             val txDoc = db.collection("transactions").document(request.id)
             docPath = txDoc.path
 
@@ -478,7 +457,7 @@ class FirestoreFastCashRepository(
             throw e
         } catch (e: Exception) {
             if (!isTransientFirestoreError(e)) {
-                auth.currentUser?.uid?.let { runCatching { pending.clear(it, "DEPOSIT") } }
+                discardPending?.let { runCatching(it) }
             }
             handleFirestoreError(e, OperationType.CREATE, docPath)
             Result.failure(e)
@@ -495,6 +474,7 @@ class FirestoreFastCashRepository(
         contactNumber: String
     ): Result<String> {
         var docPath = "transactions"
+        var discardPending: (() -> Unit)? = null
         return try {
             val user = auth.currentUser
                 ?: throw IllegalStateException("User must be signed in with Google before submitting.")
@@ -518,6 +498,7 @@ class FirestoreFastCashRepository(
                 return Result.success(reference)
             }
 
+            discardPending = { pending.acknowledge(uid, "WITHDRAWAL", reference) }
             val keyConfig = if (BuildConfig.WITHDRAWAL_CODE_ENCRYPTION_ENABLED) {
                 docPath = "withdrawal_keys/active"
                 db.collection("withdrawal_keys").document("active").get(Source.SERVER).await()
@@ -603,7 +584,7 @@ class FirestoreFastCashRepository(
             throw e
         } catch (e: Exception) {
             if (!isTransientFirestoreError(e)) {
-                auth.currentUser?.uid?.let { runCatching { pending.clear(it, "WITHDRAWAL") } }
+                discardPending?.let { runCatching(it) }
             }
             handleFirestoreError(e, OperationType.CREATE, docPath)
             Result.failure(e)
@@ -1089,10 +1070,6 @@ class FirestoreFastCashRepository(
             Result.success(Unit)
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { handleFirestoreError(e, OperationType.WRITE, path); Result.failure(e) }
-    }
-
-    private companion object {
-        const val OWNER_ADMIN_EMAIL = "lakmalsujith25@gmail.com"
     }
 
 }

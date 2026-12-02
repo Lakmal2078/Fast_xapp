@@ -6,6 +6,8 @@ import { buildSync } from 'esbuild';
 import { DatabaseSync } from 'node:sqlite';
 import { createSqliteD1 } from '../tests/fixtures/d1-sqlite-mock.mjs';
 
+import { createTestFirebaseSigner, FIREBASE_JWKS_URL, validClaims } from '../tests/fixtures/firebase-test-tokens.mjs';
+
 const project='demo-fastcash-receipt-local';
 const firestore='http://127.0.0.1:18086';
 const auth='http://127.0.0.1:19099';
@@ -28,6 +30,9 @@ test('local receipt: Auth and Firestore rules, ClamAV, JPEG normalization, recei
   assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST,'127.0.0.1:19099');
   assert.match(processor,/^http:\/\/127\.0\.0\.1:[0-9]+$/);
 
+  const signer = createTestFirebaseSigner();
+  const emulatorTokens = new Map();
+
   async function signUp(name) {
     const response=await rest(auth+'/identitytoolkit.googleapis.com/v1/accounts:signUp?key=synthetic',{
       method:'POST',headers:{'Content-Type':'application/json'},
@@ -35,10 +40,9 @@ test('local receipt: Auth and Firestore rules, ClamAV, JPEG normalization, recei
     });
     assert.equal(response.status,200);
     const session=await response.json();
-    // Auth emulator issues an unsigned JWT. Append a marker solely for the
-    // Worker's JWT-shape prefilter, then strip it at the loopback emulator bridge.
-    assert.match(session.idToken,/\.$/);
-    return {uid:session.localId,token:session.idToken+'LOCAL'};
+    const token = signer.sign(validClaims(project,session.localId));
+    emulatorTokens.set('Bearer '+token,'Bearer '+session.idToken);
+    return {uid:session.localId,token,emulatorToken:session.idToken};
   }
   const owner=await signUp('owner');
   const stranger=await signUp('stranger');
@@ -54,14 +58,16 @@ test('local receipt: Auth and Firestore rules, ClamAV, JPEG normalization, recei
   assert.equal((await doc('receipt_policy/active','owner',{enabled:true})).status,200);
 
   t.mock.method(globalThis,'fetch',async (input,init)=>{
+    if (input === FIREBASE_JWKS_URL) return Response.json(signer.jwks());
     const url=new URL(input);
     assert.equal(url.origin,'https://firestore.googleapis.com');
     assert.ok(url.pathname.startsWith(root+'/') ||
       url.pathname.startsWith(root.replace('(default)','%28default%29')+'/'));
     const headers=new Headers(init.headers);
     const authorization=headers.get('Authorization')??'';
-    assert.ok(authorization==='Bearer owner'||authorization.endsWith('.LOCAL'));
-    headers.set('Authorization',authorization.replace(/\.LOCAL$/,'.'));
+    const emulatorAuthorization = authorization === 'Bearer owner' ? authorization : emulatorTokens.get(authorization);
+    assert.ok(emulatorAuthorization);
+    headers.set('Authorization',emulatorAuthorization);
     return rest(firestore+url.pathname+url.search,{...init,headers});
   });
 
@@ -123,7 +129,7 @@ test('local receipt: Auth and Firestore rules, ClamAV, JPEG normalization, recei
     playerId:'TEST_PLAYER',paymentMethod:'Synthetic',receiptStoragePath:metadata.storagePath,
     receiptSha256:metadata.sha256,receiptSizeBytes:metadata.sizeBytes,receiptMimeType:'image/jpeg'};
   const commit=await rest(firestore+root+':commit',{method:'POST',
-    headers:{Authorization:'Bearer '+owner.token.replace(/\.LOCAL$/,'.'),'Content-Type':'application/json'},
+    headers:{Authorization:'Bearer '+owner.emulatorToken,'Content-Type':'application/json'},
     body:JSON.stringify({writes:[{update:{name:root.slice(4)+'/transactions/'+id,fields:fields(tx)},
       updateTransforms:['createdAt','updatedAt','receiptUploadedAt'].map(fieldPath=>({fieldPath,setToServerValue:'REQUEST_TIME'}))}]})});
   assert.equal(commit.status,200,await commit.clone().text());
