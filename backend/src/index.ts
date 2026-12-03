@@ -156,6 +156,7 @@ app.get('/', (c) => c.redirect('/api/status', 302));
 
 // Health Check
 app.get('/api/status', (c) => {
+  c.header('Access-Control-Allow-Origin', '*');
   return c.json({
     status: 'online',
     service: 'Fast Cash Sri Lanka Edge API & AI Engine',
@@ -165,8 +166,17 @@ app.get('/api/status', (c) => {
   });
 });
 
-// Live Agent Status & Estimated Processing Time
+// Live Agent Status & Estimated Processing Time (public read-only, CORS-enabled for Webflow)
+app.options('/api/agent-status', (c) => {
+  c.header('Access-Control-Allow-Origin', '*');
+  c.header('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  c.header('Access-Control-Allow-Headers', 'Accept, Content-Type');
+  return c.body(null, 204);
+});
+
 app.get('/api/agent-status', async (c) => {
+  c.header('Access-Control-Allow-Origin', '*');
+  c.header('Cache-Control', 'public, max-age=15');
   const status = await computeLiveAgentStatus(c.env.DB);
   return c.json(status);
 });
