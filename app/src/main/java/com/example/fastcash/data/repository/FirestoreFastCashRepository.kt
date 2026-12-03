@@ -437,7 +437,7 @@ class FirestoreFastCashRepository(
                 "receiptUploadedAt" to if (objectMode) FieldValue.serverTimestamp() else null,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
-            ).filterValues { it != null } as Map<String, Any>
+            ).mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
 
             val notifDoc = db.collection("users").document(uid)
                 .collection("notifications").document(request.id)
@@ -553,7 +553,7 @@ class FirestoreFastCashRepository(
                 "contactNumber" to contactNumber.trim().take(32).takeIf { it.isNotBlank() },
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
-            ).filterValues { it != null } as Map<String, Any>
+            ).mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
 
             val notifDoc = db.collection("users").document(uid)
                 .collection("notifications").document(request.id)
@@ -1008,7 +1008,7 @@ class FirestoreFastCashRepository(
         "accountNumber" to accountNumber,
         "accountName" to accountName?.takeIf { it.isNotBlank() },
         "contactNumber" to contactNumber?.takeIf { it.isNotBlank() }
-    ).filterValues { it != null } as Map<String, Any>
+    ).mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
 
     private fun destinationFields(acc: AgentDestinationAccount) = mapOf(
         "id" to acc.id, "bankName" to acc.bankName, "branch" to acc.branch,

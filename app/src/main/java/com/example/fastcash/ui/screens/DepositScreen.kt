@@ -37,6 +37,7 @@ import com.example.fastcash.R
 import com.example.fastcash.data.model.TransactionStatus
 import com.example.fastcash.data.model.paymentDetailsUnconfirmedMessage
 import com.example.fastcash.ui.components.SavedPlayerIdChipsRow
+import com.example.fastcash.ui.components.SavedTemplatesChipsRow
 import com.example.fastcash.ui.components.SlipImageHelper
 import com.example.fastcash.ui.components.SlipOcrHelper
 import com.example.fastcash.ui.components.TimelineView
@@ -571,6 +572,19 @@ fun DepositScreen(
                             }
                         }
                     }
+
+                    // Quick Repeat Templates
+                    val savedTemplates by viewModel.savedTemplates.collectAsState()
+                    val depositTemplates = savedTemplates.filter { it.type.equals("DEPOSIT", ignoreCase = true) }
+                    SavedTemplatesChipsRow(
+                        templates = depositTemplates,
+                        language = language,
+                        accentColor = NeonCyan,
+                        canSaveCurrent = (amount.trim().toLongOrNull() ?: 0L) > 0L && playerId.trim().length >= 4,
+                        onSelect = { viewModel.applyTemplate(it) },
+                        onSaveCurrent = { viewModel.saveCurrentTemplate("DEPOSIT") },
+                        onDelete = { viewModel.deleteTemplate(it) }
+                    )
 
                     // Amount (LKR)
                     Column {

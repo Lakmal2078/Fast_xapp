@@ -231,6 +231,7 @@ dependencies {
     implementation(libs.androidx.credentials.play.services)
     implementation(libs.googleid)
     implementation(libs.mlkit.text.recognition)
+    implementation(libs.androidx.biometric)
 
     // Networking & Serialization
     implementation(libs.retrofit)

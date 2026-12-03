@@ -51,4 +51,12 @@ interface FastCashApiService {
 
     @GET("api/settings")
     suspend fun getSettings(): Response<AppSettingsDto>
+
+    @POST("api/notifications/token")
+    suspend fun registerFcmToken(
+        @Body request: FcmTokenRequest
+    ): Response<Map<String, Any>>
+
+    @GET("api/agent-status")
+    suspend fun getAgentStatus(): Response<AgentStatusDto>
 }

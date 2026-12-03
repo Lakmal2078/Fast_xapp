@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Fast Cash Sri Lanka</string>
+    <string name="tagline">அதிகாரப்பூர்வ முகவர் சேவை // இலங்கை</string>
+    <string name="hero_title">நம்பிக்கையின் வேகத்தில் பணம் நகரும்.</string>
+    <string name="hero_desc">உங்கள் 1xBet கணக்கு மற்றும் Fast Cash முகவர்களுக்கு இடையில் தெளிவான, கண்காணிக்கக்கூடிய பாலம்.</string>
+
+    <string name="nav_home">முகப்பு</string>
+    <string name="nav_deposit">வைப்பு</string>
+    <string name="nav_withdraw">பணம் எடுத்தல்</string>
+    <string name="nav_track">கண்காணி</string>
+    <string name="nav_admin">நிர்வாகம்</string>
+    <string name="nav_support">உதவி</string>
+
+    <string name="btn_start_deposit">வைப்பு தொடங்கு</string>
+    <string name="btn_start_withdraw">பணம் எடுக்க கோரு</string>
+    <string name="btn_track">நிலையைப் பார்</string>
+    <string name="btn_save_profile">சுயவிவரத்தை சேமி</string>
+    <string name="btn_submit">பாதுகாப்பான கோரிக்கையை அனுப்பு</string>
+
+    <string name="status_pending">நிலுவையில்</string>
+    <string name="status_processing">செயலாக்கத்தில்</string>
+    <string name="status_completed">முடிந்தது</string>
+    <string name="status_rejected">நிராகரிக்கப்பட்டது</string>
+
+    <string name="network_balance_title">நெட்வொர்க் இருப்பு</string>
+    <string name="responsible_gaming">18+ மட்டும். சூதாட்டம் பொழுதுபோக்காக இருக்க வேண்டும். கடன் வாங்கிய பணத்தை பயன்படுத்த வேண்டாம்.</string>
+</resources>

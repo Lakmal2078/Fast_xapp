@@ -78,3 +78,16 @@ data class AppSettingsDto(
     val maxTransaction: Long,
     val promoCode: String
 )
+
+data class FcmTokenRequest(
+    val token: String,
+    val platform: String = "android"
+)
+
+data class AgentStatusDto(
+    val online: Boolean,
+    val estimatedMinutes: Int,
+    val queueDepth: Int,
+    val activeAgents: Int,
+    val updatedAt: Long
+)

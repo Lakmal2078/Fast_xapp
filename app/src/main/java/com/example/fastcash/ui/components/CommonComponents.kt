@@ -1,13 +1,17 @@
 package com.example.fastcash.ui.components
 
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.fastcash.data.model.TransactionStatus
+import com.example.fastcash.data.repository.TransactionTemplate
 import com.example.fastcash.ui.theme.*
 
 @Composable
@@ -37,15 +42,20 @@ fun StatusPill(
         TransactionStatus.REJECTED -> StatusRed to Color(0x22FF487A)
     }
 
-    val label = if (language == "si") {
-        when (status) {
+    val label = when (language) {
+        "si" -> when (status) {
             TransactionStatus.PENDING -> "පොරොත්තු"
             TransactionStatus.PROCESSING -> "සැකසෙමින්"
             TransactionStatus.COMPLETED -> "සම්පූර්ණයි"
             TransactionStatus.REJECTED -> "ප්‍රතික්ෂේප"
         }
-    } else {
-        status.name
+        "ta" -> when (status) {
+            TransactionStatus.PENDING -> "நிலுவையில்"
+            TransactionStatus.PROCESSING -> "செயலாக்கத்தில்"
+            TransactionStatus.COMPLETED -> "முடிந்தது"
+            TransactionStatus.REJECTED -> "நிராகரிக்கப்பட்டது"
+        }
+        else -> status.name
     }
 
     Box(
@@ -72,10 +82,10 @@ fun TimelineView(
     modifier: Modifier = Modifier,
     language: String = "si"
 ) {
-    val stages = if (language == "si") {
-        listOf("යැවූවා", "සැකසෙමින්", "සම්පූර්ණයි")
-    } else {
-        listOf("SUBMITTED", "PROCESSING", "COMPLETED")
+    val stages = when (language) {
+        "si" -> listOf("යැවූවා", "සැකසෙමින්", "සම්පූර්ණයි")
+        "ta" -> listOf("சமர்ப்பிக்கப்பட்டது", "செயலாக்கத்தில்", "முடிந்தது")
+        else -> listOf("SUBMITTED", "PROCESSING", "COMPLETED")
     }
     val currentStep = when (status) {
         TransactionStatus.PENDING -> 1
@@ -292,11 +302,98 @@ fun FastCashTopBar(
                 modifier = Modifier.testTag("sign_out_btn")
             ) {
                 Icon(
-                    imageVector = Icons.Default.ExitToApp,
+                    imageVector = Icons.AutoMirrored.Filled.ExitToApp,
                     contentDescription = "Sign out",
                     tint = TextMuted
                 )
             }
         }
     )
+}
+
+@Composable
+fun SavedTemplatesChipsRow(
+    templates: List<TransactionTemplate>,
+    language: String,
+    accentColor: Color,
+    canSaveCurrent: Boolean,
+    onSelect: (TransactionTemplate) -> Unit,
+    onSaveCurrent: () -> Unit,
+    onDelete: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (templates.isEmpty() && !canSaveCurrent) return
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = when (language) {
+                    "si" -> "ඉක්මන් ආකෘති (QUICK REPEAT)"
+                    "ta" -> "விரைவு டெம்ப்ளேட்கள் (QUICK REPEAT)"
+                    else -> "SAVED TEMPLATES // QUICK REPEAT"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = accentColor
+            )
+            if (canSaveCurrent) {
+                TextButton(
+                    onClick = onSaveCurrent,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.testTag("save_tx_template_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.BookmarkAdd,
+                        contentDescription = "Save template",
+                        tint = accentColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = when (language) {
+                            "si" -> "සුරකින්න"
+                            "ta" -> "சேமி"
+                            else -> "Save"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accentColor
+                    )
+                }
+            }
+        }
+        if (templates.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                templates.forEach { tpl ->
+                    FilterChip(
+                        selected = false,
+                        onClick = { onSelect(tpl) },
+                        label = { Text(tpl.label, fontSize = 11.sp) },
+                        trailingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Remove template",
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clickable { onDelete(tpl.id) }
+                            )
+                        },
+                        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.4f)),
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = DarkSurface,
+                            labelColor = TextPrimary
+                        ),
+                        modifier = Modifier.testTag("tx_template_chip_${tpl.id}")
+                    )
+                }
+            }
+        }
+    }
 }

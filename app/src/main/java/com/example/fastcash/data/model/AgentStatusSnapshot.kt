@@ -25,15 +25,28 @@ object AgentStatusEstimator {
             30
         }
         val isSi = language == "si"
+        val isTa = language == "ta"
         val statusText = when {
-            !serverOnline -> if (isSi) "නියෝජිතයන් කාර්යබහුලයි / Offline" else "Agents Offline"
-            activeQueue >= 4 -> if (isSi) "නියෝජිතයන් සක්‍රීයයි (කාර්යබහුලයි)" else "Agents Online (Busy)"
-            else -> if (isSi) "නියෝජිතයන් සක්‍රීයයි (Online)" else "Agents Online"
+            !serverOnline -> when {
+                isSi -> "නියෝජිතයන් කාර්යබහුලයි / Offline"
+                isTa -> "முகவர்கள் பிஸியாக உள்ளனர் / Offline"
+                else -> "Agents Offline"
+            }
+            activeQueue >= 4 -> when {
+                isSi -> "නියෝජිතයන් සක්‍රීයයි (කාර්යබහුලයි)"
+                isTa -> "முகவர்கள் செயலில் (பிஸி)"
+                else -> "Agents Online (Busy)"
+            }
+            else -> when {
+                isSi -> "නියෝජිතයන් සක්‍රීයයි (Online)"
+                isTa -> "முகவர்கள் செயலில் (Online)"
+                else -> "Agents Online"
+            }
         }
-        val etaText = if (isSi) {
-            "සාමාන්‍ය කාලය: ~මිනිත්තු $estimated"
-        } else {
-            "Est. time: ~$estimated min"
+        val etaText = when {
+            isSi -> "සාමාන්‍ය කාලය: ~මිනිත්තු $estimated"
+            isTa -> "சராசரி நேரம்: ~$estimated நிமிடம்"
+            else -> "Est. time: ~$estimated min"
         }
         return AgentStatusSnapshot(
             isOnline = serverOnline,

@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -43,6 +44,7 @@ import com.example.fastcash.data.local.AppDatabase
 import com.example.fastcash.data.model.FirestoreNotification
 import com.example.fastcash.data.repository.FirestoreFastCashRepository
 import com.example.fastcash.data.repository.TransactionHistoryRepository
+import com.example.fastcash.data.repository.TransactionTemplateStore
 import com.example.fastcash.ui.components.FastCashTopBar
 import com.example.fastcash.ui.components.GoogleAuthHelper
 import com.example.fastcash.ui.screens.*
@@ -62,7 +64,7 @@ import com.google.firebase.messaging.FirebaseMessaging
 import java.text.SimpleDateFormat
 import java.util.*
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -159,12 +161,14 @@ fun AppContent() {
                         val repository = FirestoreFastCashRepository(db, appContext)
                         val localDb = AppDatabase.open(appContext, user.uid)
                         val historyRepository = TransactionHistoryRepository(localDb.transactionHistoryDao())
+                        val templateStore = TransactionTemplateStore(appContext)
                         FastCashViewModel(
                             repository = repository,
                             currentUserId = user.uid,
                             currentUserName = user.displayName,
                             isEmailVerified = user.isEmailVerified,
-                            historyRepository = historyRepository
+                            historyRepository = historyRepository,
+                            templateStore = templateStore
                         )
                     }
                 }
@@ -206,6 +210,7 @@ fun FastCashAuthenticatedApp(viewModel: FastCashViewModel) {
             FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
                 if (!token.isNullOrBlank()) {
                     FastCashNotificationHelper.cacheToken(context, token)
+                    viewModel.syncFcmToken(token)
                 }
             }
         }

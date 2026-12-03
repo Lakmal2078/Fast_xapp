@@ -9,6 +9,19 @@ import java.util.concurrent.TimeUnit
 
 object NetworkClient {
 
+    fun publicApi(): FastCashApiService {
+        val client = OkHttpClient.Builder()
+            .followRedirects(false)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+        return Retrofit.Builder()
+            .baseUrl(BuildConfig.BACKEND_BASE_URL)
+            .client(client)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build().create(FastCashApiService::class.java)
+    }
+
     fun authenticated(accessKey: String): FastCashApiService {
         val client = OkHttpClient.Builder()
             .followRedirects(false)

@@ -23,6 +23,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.fragment.app.FragmentActivity
+import com.example.fastcash.data.security.BiometricGateHelper
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -38,6 +40,7 @@ import com.example.fastcash.data.model.SriLankaBanks
 import com.example.fastcash.data.model.TransactionStatus
 import com.example.fastcash.ui.components.SavedBankPresetsRow
 import com.example.fastcash.ui.components.SavedPlayerIdChipsRow
+import com.example.fastcash.ui.components.SavedTemplatesChipsRow
 import com.example.fastcash.ui.components.TimelineView
 import com.example.fastcash.ui.components.WhatsAppHelper
 import com.example.fastcash.ui.components.WhatsAppMessagePreviewCard
@@ -296,6 +299,19 @@ fun WithdrawScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    // Quick Repeat Templates
+                    val savedTemplates by viewModel.savedTemplates.collectAsState()
+                    val withdrawTemplates = savedTemplates.filter { it.type.equals("WITHDRAWAL", ignoreCase = true) }
+                    SavedTemplatesChipsRow(
+                        templates = withdrawTemplates,
+                        language = language,
+                        accentColor = NeonPink,
+                        canSaveCurrent = (amount.trim().toLongOrNull() ?: 0L) > 0L && playerId.trim().length >= 4,
+                        onSelect = { viewModel.applyTemplate(it) },
+                        onSaveCurrent = { viewModel.saveCurrentTemplate("WITHDRAWAL") },
+                        onDelete = { viewModel.deleteTemplate(it) }
+                    )
+
                     // Amount
                     Column {
                         Text(
@@ -537,7 +553,19 @@ fun WithdrawScreen(
 
                     // Submit Button
                     Button(
-                        onClick = { viewModel.submitWithdrawal() },
+                        onClick = {
+                            val activity = context as? FragmentActivity
+                            if (activity != null) {
+                                BiometricGateHelper.authenticateForWithdrawal(
+                                    activity = activity,
+                                    language = language,
+                                    onSuccess = { viewModel.submitWithdrawal() },
+                                    onError = { msg -> viewModel.withdrawError.value = msg }
+                                )
+                            } else {
+                                viewModel.submitWithdrawal()
+                            }
+                        },
                         enabled = !isSubmitting,
                         modifier = Modifier
                             .fillMaxWidth()
