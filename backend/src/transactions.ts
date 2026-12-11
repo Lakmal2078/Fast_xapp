@@ -15,13 +15,14 @@ customerApi.use('*', async (c, next) => {
   c.header('Cache-Control', 'private, no-store');
   if (!c.env.DB) return c.json({ error: 'Storage unavailable' }, 503);
   const token = /^Bearer ([a-f0-9]{64})$/.exec(c.req.header('Authorization') ?? '')?.[1];
-  let customer = token && await c.env.DB.prepare(
+  const keyHash = token ? await digest(token) : undefined;
+  let customer = keyHash && await c.env.DB.prepare(
     'SELECT customer_id FROM customer_credentials WHERE key_hash = ?'
-  ).bind(await digest(token)).first<string>('customer_id');
-  if (!customer && token && c.env.PROVISIONING_ENABLED === 'true') {
+  ).bind(keyHash).first<string>('customer_id');
+  if (!customer && keyHash && c.env.PROVISIONING_ENABLED === 'true') {
     customer = await c.env.DB.prepare(
       'SELECT customer_id FROM provisioned_customer_credentials WHERE key_hash=? AND expires_at>? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM auth_epoch_state WHERE id=1 AND frozen=0)'
-    ).bind(await digest(token),Date.now()).first<string>('customer_id');
+    ).bind(keyHash,Date.now()).first<string>('customer_id');
   }
   if (!customer) return c.json({ error: 'Sign in required' }, 401);
   c.set('customer', customer);

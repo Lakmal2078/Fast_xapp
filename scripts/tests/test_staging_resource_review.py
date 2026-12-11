@@ -83,3 +83,4 @@ class StagingResourceReviewTest(unittest.TestCase):
         with self.assertRaises(ValueError):review.stage_rules(source.replace("return request.auth != null;","return true;"))
     def test_synthetic_migration_rehearsal(self):
         self.assertEqual(migrations.rehearse(),4)
+        self.assertEqual(migrations.rehearse_status_index(),10)

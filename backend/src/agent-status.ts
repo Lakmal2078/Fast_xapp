@@ -25,29 +25,23 @@ export async function computeLiveAgentStatus(
   let activeAgents = 2;
   let updatedAt = now;
 
-  try {
-    const row = await db
+  // Independent reads overlap; each retains its previous error fallback.
+  const [agentResult, queueResult] = await Promise.allSettled([
+    Promise.resolve().then(() => db
       .prepare('SELECT is_online, estimated_minutes, active_agents, updated_at FROM agent_status WHERE id = 1')
-      .first<{ is_online: number; estimated_minutes: number; active_agents: number; updated_at: number }>();
-    if (row) {
-      online = row.is_online === 1;
-      baseMinutes = Math.max(3, Math.min(45, row.estimated_minutes));
-      activeAgents = Math.max(0, row.active_agents);
-      updatedAt = row.updated_at || now;
-    }
-  } catch {
-    // Table may not exist in older local test schemas; fall back to safe defaults.
-  }
-
-  let queueDepth = 0;
-  try {
-    const queueRow = await db
+      .first<{ is_online: number; estimated_minutes: number; active_agents: number; updated_at: number }>()),
+    Promise.resolve().then(() => db
       .prepare("SELECT COUNT(*) AS cnt FROM transactions WHERE status IN ('PENDING', 'PROCESSING')")
-      .first<{ cnt: number }>();
-    queueDepth = Number(queueRow?.cnt ?? 0);
-  } catch {
-    queueDepth = 0;
+      .first<{ cnt: number }>())
+  ]);
+  if (agentResult.status === 'fulfilled' && agentResult.value) {
+    const row = agentResult.value;
+    online = row.is_online === 1;
+    baseMinutes = Math.max(3, Math.min(45, row.estimated_minutes));
+    activeAgents = Math.max(0, row.active_agents);
+    updatedAt = row.updated_at || now;
   }
+  const queueDepth = queueResult.status === 'fulfilled' ? Number(queueResult.value?.cnt ?? 0) : 0;
 
   const perItemPenalty = activeAgents > 1 ? 1 : 2;
   const estimatedMinutes = online

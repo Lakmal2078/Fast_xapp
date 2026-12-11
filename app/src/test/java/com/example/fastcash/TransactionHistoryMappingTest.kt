@@ -125,6 +125,44 @@ class TransactionHistoryMappingTest {
         assertEquals(TransactionStatus.COMPLETED, repo.getByReference("uid-alice", "TXN-DEP-1")?.status)
     }
 
+    @Test
+    fun batchSyncSkipsUnchangedRowsAndPreservesOwnership() = runBlocking {
+        val dao = FakeTransactionHistoryDao()
+        val rows = (1..850).map { n ->
+            TransactionHistoryEntity(
+                userId = "alice", reference = "PERF-$n",
+                type = TransactionType.DEPOSIT, amount = 1000L, playerId = "synthetic",
+                createdAtMillis = n.toLong(), updatedAtMillis = n.toLong(), syncedAtMillis = 100L
+            )
+        }
+        dao.upsertAll(rows)
+        val original = checkNotNull(dao.getByReference("alice", "PERF-1"))
+        dao.upsertAll(rows.map { it.copy(syncedAtMillis = 200L) })
+        assertEquals(original, dao.getByReference("alice", "PERF-1"))
+        dao.upsertAll(listOf(rows.first().copy(userId = "bob", amount = 9999L)))
+        assertNull(dao.getByReference("bob", "PERF-1"))
+        assertEquals(original, dao.getByReference("alice", "PERF-1"))
+        dao.upsertAll(listOf(rows.first().copy(status = TransactionStatus.COMPLETED,
+            updatedAtMillis = 1000L, syncedAtMillis = 300L)))
+        assertEquals(original.id, dao.getByReference("alice", "PERF-1")?.id)
+        assertEquals(TransactionStatus.COMPLETED, dao.getByReference("alice", "PERF-1")?.status)
+        assertEquals(850, dao.observeCount("alice").first())
+    }
+
+    @Test
+    fun duplicateReferencesInOneBatchPreserveFirstOwnerAndLastAuthorizedValue() = runBlocking {
+        val dao = FakeTransactionHistoryDao()
+        val row = TransactionHistoryEntity(userId = "alice", reference = "DUP",
+            type = TransactionType.DEPOSIT, amount = 1000L, playerId = "synthetic",
+            createdAtMillis = 1L, updatedAtMillis = 1L)
+        dao.upsertAll(listOf(row, row.copy(userId = "bob", amount = 9999L),
+            row.copy(status = TransactionStatus.COMPLETED, updatedAtMillis = 2L)))
+        assertEquals(1, dao.observeCount("alice").first())
+        assertNull(dao.getByReference("bob", "DUP"))
+        assertEquals(TransactionStatus.COMPLETED, dao.getByReference("alice", "DUP")?.status)
+        assertEquals(1000L, dao.getByReference("alice", "DUP")?.amount)
+    }
+
     private class FakeTransactionHistoryDao : TransactionHistoryDao {
         private val rows = MutableStateFlow<List<TransactionHistoryEntity>>(emptyList())
         private var nextId = 1L
@@ -186,6 +224,17 @@ class TransactionHistoryMappingTest {
 
         override suspend fun update(record: TransactionHistoryEntity) {
             rows.value = rows.value.map { if (it.id == record.id) record else it }
+        }
+
+        override suspend fun findByReferences(references: List<String>): List<TransactionHistoryEntity> =
+            rows.value.filter { it.reference in references }
+
+        override suspend fun insertBatch(records: List<TransactionHistoryEntity>) {
+            records.forEach { insert(it) }
+        }
+
+        override suspend fun updateBatch(records: List<TransactionHistoryEntity>) {
+            records.forEach { update(it) }
         }
 
         override suspend fun deleteByReference(userId: String, reference: String) {

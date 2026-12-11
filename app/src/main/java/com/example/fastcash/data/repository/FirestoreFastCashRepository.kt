@@ -48,6 +48,8 @@ import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.MemoryCacheSettings
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
@@ -150,14 +152,23 @@ class FirestoreFastCashRepository(
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch" }
         val path = "transactions"
+        // Do not retain raw DocumentSnapshots across emissions: legacy receipts can be large.
+        // Remap the complete delivered snapshot, with no additional history limit or stale delta cache.
         emitAll(
             transactionWindow(db.collection(path).whereEqualTo("userId", uid), limit)
                 .snapshots()
                 .map { snapshot ->
-                    snapshot.toObjects(
-                        FirestoreTransaction::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                    val rows = withContext(Dispatchers.Default) {
+                        mapOwnedTransactionSnapshot(uid, { auth.currentUser?.uid }, snapshot.documents,
+                            documentId = { it.id },
+                            decode = { doc -> checkNotNull(doc.toObject(
+                                FirestoreTransaction::class.java,
+                                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                            )) }
+                        )
+                    }
+                    check(auth.currentUser?.uid == uid) { "Session changed" }
+                    rows
                 }
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }

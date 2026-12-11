@@ -112,12 +112,40 @@ interface TransactionHistoryDao {
         return updated
     }
 
+    @Query("SELECT * FROM transaction_history WHERE reference IN (:references)")
+    suspend fun findByReferences(references: List<String>): List<TransactionHistoryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertBatch(records: List<TransactionHistoryEntity>)
+
+    @Update
+    suspend fun updateBatch(records: List<TransactionHistoryEntity>)
+
     @Transaction
     suspend fun upsertAll(records: List<TransactionHistoryEntity>) {
-        records.forEach { record ->
-            if (record.reference.isNotBlank() && record.userId.isNotBlank()) {
-                upsertByReference(record)
+        val valid = records.filter { it.reference.isNotBlank() && it.userId.isNotBlank() }
+        // Keep the original sequential behavior for duplicate references in one input.
+        if (valid.map { it.reference }.toSet().size != valid.size) {
+            valid.forEach { upsertByReference(it) }
+            return
+        }
+        // Bounded IN clauses remain below SQLite's legacy bind-variable limit.
+        valid.chunked(400).forEach { chunk ->
+            val existing = findByReferences(chunk.map { it.reference }).associateBy { it.reference }
+            val inserts = mutableListOf<TransactionHistoryEntity>()
+            val updates = mutableListOf<TransactionHistoryEntity>()
+            chunk.forEach { record ->
+                val old = existing[record.reference]
+                if (old == null) {
+                    inserts.add(record.copy(id = 0L))
+                } else if (old.userId == record.userId) {
+                    val next = record.copy(id = old.id)
+                    // syncedAtMillis records the last material change, not each listener emission.
+                    if (next.copy(syncedAtMillis = old.syncedAtMillis) != old) updates.add(next)
+                }
             }
+            if (inserts.isNotEmpty()) insertBatch(inserts)
+            if (updates.isNotEmpty()) updateBatch(updates)
         }
     }
 
